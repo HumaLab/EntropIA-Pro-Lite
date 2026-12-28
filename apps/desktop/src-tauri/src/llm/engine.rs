@@ -192,18 +192,6 @@ impl LlmEngine {
         text.trim().to_string()
     }
 
-    fn sanitize_json_array_output(raw: &str) -> String {
-        let text = Self::sanitize_text_output(raw);
-
-        if let Some(start) = text.find('[') {
-            if let Some(end_rel) = text[start..].rfind(']') {
-                return text[start..=start + end_rel].trim().to_string();
-            }
-        }
-
-        text
-    }
-
     /// Load a GGUF model from disk in text-only mode.
     pub fn init(config: LlmConfig) -> Result<Self, String> {
         if !config.model_path.exists() {
@@ -592,8 +580,8 @@ impl LlmEngine {
         prompt: &str,
         max_tokens: i32,
         log_prefix: &str,
-    ) -> Result<String, String> {
-        let (raw, _hit_budget) = self.generate_raw(
+    ) -> Result<(String, bool), String> {
+        let (raw, hit_budget) = self.generate_raw(
             prompt,
             max_tokens,
             self.config.n_ctx,
@@ -601,7 +589,7 @@ impl LlmEngine {
             AddBos::Always,
             SamplingPlan::Greedy,
         )?;
-        let sanitized = Self::sanitize_json_array_output(&raw);
+        let sanitized = Self::sanitize_text_output(&raw);
 
         if raw.trim() != sanitized {
             log::debug!(
@@ -612,7 +600,7 @@ impl LlmEngine {
             );
         }
 
-        Ok(sanitized)
+        Ok((sanitized, hit_budget))
     }
 }
 

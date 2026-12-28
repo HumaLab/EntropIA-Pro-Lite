@@ -13,7 +13,7 @@ export type DistinctReader = (types: readonly string[]) => Promise<DistinctEntit
 
 /** Always a new read. */
 export const readDistinctValues: DistinctReader = (types) =>
-  getStore().entities.listDistinctValues({ types: [...types] })
+  getStore().entities.listDistinctValues({ types: [...types] }, 'alias')
 
 /** Reads once for every caller; a failed read is forgotten, so the next caller tries again. */
 export function shareRead<T>(read: () => Promise<T>): () => Promise<T> {

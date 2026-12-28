@@ -4,7 +4,6 @@
  * reference names and discarded matches, next to those of people.
  */
 import type { DistinctEntityValue } from '@entropia/store'
-import { getStore } from './db'
 import { loadAuthorityState, updateAuthorityState, type AuthorityState } from './entity-authorities'
 import { readDistinctValues, type DistinctReader } from './entity-distinct'
 import { typedCollision, type MergeRole, type TypedKind } from './entity-typed-match'
@@ -59,7 +58,7 @@ export type CollisionCheck = (name: string, role: MergeRole) => boolean
 export async function loadCollisionCheck(kind: TypedKind | 'person'): Promise<CollisionCheck> {
   const perType = await Promise.all(
     Object.entries(STORED_TYPES).map(async ([type, types]) => {
-      const values = await getStore().entities.listDistinctValues({ types })
+      const values = await readDistinctValues(types)
       return values.map(({ value }) => ({ value, type }))
     })
   )

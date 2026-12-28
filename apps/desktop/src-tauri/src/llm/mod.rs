@@ -1,3 +1,4 @@
+pub(crate) mod alias_inference;
 pub mod commands;
 pub(crate) mod correction_guard;
 pub mod download;
@@ -26,10 +27,12 @@ use std::sync::Arc;
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+#[cfg(feature = "local-ml")]
 use once_cell::sync::Lazy;
 use regex::Regex;
 use rusqlite::params;
 use serde::Serialize;
+use sha2::{Digest, Sha256};
 use tauri::{AppHandle, Emitter};
 use tokio::sync::mpsc;
 
@@ -1050,8 +1053,18 @@ fn persist_result(
     Ok(())
 }
 
+#[derive(Clone)]
+struct TripleSnapshot {
+    item_id: String,
+    change_id: i64,
+    // Page order affects the assembled item text without advancing change_id.
+    item_text_digest: Option<[u8; 32]>,
+}
+
 struct JobExecutionOutput {
     output: String,
+    // Present only for a complete triples run (full input and normal stop).
+    triple_snapshot: Option<TripleSnapshot>,
     ocr_extraction_snapshot: Option<String>,
     /// The engine that ran a correction job; `None` for every other job.
     correction_engine: Option<CorrectionEngine>,
@@ -1066,6 +1079,34 @@ fn persist_generated_job_output(
     generated: &JobExecutionOutput,
 ) -> Result<String, String> {
     match job {
+        LlmJob::ExtractTriples { .. } | LlmJob::ExtractTriplesAsset { .. } => {
+            let snapshot = generated
+                .triple_snapshot
+                .as_ref()
+                .ok_or("Incomplete triple extraction")?;
+            let triples = parse_triples_json(&generated.output)?;
+            let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
+            let asset = match job {
+                LlmJob::ExtractTriplesAsset { asset_id } => Some(asset_id.as_str()),
+                _ => None,
+            };
+            if let LlmJob::ExtractTriples { item_id } = job {
+                let text = text_provider::get_item_text(&tx, item_id)?;
+                if snapshot.item_text_digest != Some(Sha256::digest(text.as_bytes()).into()) {
+                    return Err("Stale triple extraction".into());
+                }
+            }
+            publish_triples(&tx, &snapshot.item_id, asset, snapshot.change_id, &triples)?;
+            persist_result(
+                &tx,
+                job.target_type(),
+                job.target_id(),
+                job.job_name(),
+                &generated.output,
+            )?;
+            tx.commit().map_err(|e| e.to_string())?;
+            Ok(generated.output.clone())
+        }
         LlmJob::CorrectOcrAsset { asset_id } => {
             let expected_extraction =
                 generated
@@ -1128,6 +1169,12 @@ fn persist_completed_job_output(
         job,
         &JobExecutionOutput {
             output: output.to_string(),
+            triple_snapshot: match job {
+                LlmJob::ExtractTriples { .. } | LlmJob::ExtractTriplesAsset { .. } => {
+                    Some(triple_input(conn, job)?.0)
+                }
+                _ => None,
+            },
             ocr_extraction_snapshot,
             correction_engine,
             notice: None,
@@ -1228,9 +1275,7 @@ pub fn ensure_llm_results_schema(conn: &rusqlite::Connection) -> Result<(), Stri
 // ---------------------------------------------------------------------------
 
 /// A single triple parsed from the LLM JSON response.
-/// Fields use `#[serde(default)]` so incomplete triples (missing object, etc.)
-/// deserialize with empty strings instead of failing the entire array.
-/// Incomplete triples are filtered out after parsing.
+/// Missing or blank fields invalidate the whole replacement.
 #[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
 pub struct LlmTriple {
     #[serde(default, alias = "sujeto")]
@@ -1244,11 +1289,6 @@ pub struct LlmTriple {
     #[serde(default, alias = "evidencia", skip_serializing_if = "Option::is_none")]
     pub evidence: Option<String>,
 }
-
-static TRAILING_COMMA_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r",\s*([}\]])").expect("valid trailing comma regex"));
-static MISSING_OBJECT_COMMA_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"}\s*\{").expect("valid missing object comma regex"));
 
 impl LlmTriple {
     fn cleaned(mut self) -> Option<Self> {
@@ -1288,20 +1328,6 @@ fn strip_markdown_fences(text: &str) -> String {
         .unwrap_or(without_opening)
         .trim()
         .to_string()
-}
-
-fn normalize_jsonish(text: &str) -> String {
-    let normalized_quotes = text
-        .replace(['“', '”', '„', '‟'], "\"")
-        .replace(['’', '‘', '‚', '‛'], "'");
-
-    let without_trailing_commas = TRAILING_COMMA_RE
-        .replace_all(normalized_quotes.trim(), "$1")
-        .into_owned();
-
-    MISSING_OBJECT_COMMA_RE
-        .replace_all(&without_trailing_commas, "},{")
-        .into_owned()
 }
 
 /// Balanced `open...close` spans of a model output, in order. Lets strict parsers
@@ -1366,13 +1392,6 @@ pub(crate) fn extract_json_arrays(text: &str) -> Vec<String> {
     extract_balanced_spans(text, '[', ']')
 }
 
-fn parse_single_triple(raw: &str) -> Option<LlmTriple> {
-    let normalized = normalize_jsonish(raw);
-    serde_json::from_str::<LlmTriple>(&normalized)
-        .ok()
-        .and_then(LlmTriple::cleaned)
-}
-
 fn dedupe_triples(triples: Vec<LlmTriple>) -> Vec<LlmTriple> {
     let mut seen = HashSet::new();
     let mut deduped = Vec::new();
@@ -1391,133 +1410,59 @@ fn dedupe_triples(triples: Vec<LlmTriple>) -> Vec<LlmTriple> {
     deduped
 }
 
-/// Parse the JSON array of triples returned by Gemma 4.
-///
-/// The LLM is prompted to return `[{"subject": ..., "predicate": ..., "object": ...}]`.
-/// This function is tolerant: it strips markdown fences and trailing text,
-/// and parses each triple individually so one bad entry doesn't spoil the rest.
-fn parse_triples_json(raw: &str, log_prefix: &str) -> Vec<LlmTriple> {
-    let content = strip_markdown_fences(raw);
-    let normalized_content = normalize_jsonish(&content);
+fn parse_triples_json(raw: &str) -> Result<Vec<LlmTriple>, String> {
+    let json = strip_markdown_fences(raw);
+    // Serde accepts positional arrays for structs; require named records.
+    serde_json::from_str::<Vec<serde_json::Map<String, serde_json::Value>>>(&json)
+        .map_err(|e| format!("Invalid triple extraction: {e}"))?;
+    let triples: Vec<LlmTriple> =
+        serde_json::from_str(&json).map_err(|e| format!("Invalid triple extraction: {e}"))?;
+    triples
+        .into_iter()
+        .map(LlmTriple::cleaned)
+        .collect::<Option<Vec<_>>>()
+        .map(dedupe_triples)
+        .ok_or_else(|| "Incomplete triple extraction".to_string())
+}
 
-    let json_candidate = if let Some(start) = normalized_content.find('[') {
-        if let Some(end) = normalized_content[start..].rfind(']') {
-            normalized_content[start..=start + end].to_string()
-        } else {
-            normalized_content.clone()
-        }
-    } else if let (Some(start), Some(end)) =
-        (normalized_content.find('{'), normalized_content.rfind('}'))
-    {
-        format!("[{}]", &normalized_content[start..=end])
-    } else {
-        normalized_content.clone()
+/// Capture the revision in the same read transaction as the prompt source.
+/// Release it before inference, including on the batch worker.
+fn triple_input(
+    conn: &rusqlite::Connection,
+    job: &LlmJob,
+) -> Result<(TripleSnapshot, String), String> {
+    let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
+    let (item_id, asset_id) = match job {
+        LlmJob::ExtractTriples { item_id } => (item_id.clone(), None),
+        LlmJob::ExtractTriplesAsset { asset_id } => (
+            crate::nlp::lookup_item_id_for_asset(&tx, asset_id)?.ok_or("Missing triple source")?,
+            Some(asset_id.as_str()),
+        ),
+        _ => return Err("Not a triple extraction".into()),
     };
-
-    // Try parsing the whole array first (fast path).
-    // With #[serde(default)] on LlmTriple, incomplete triples become empty-string fields
-    // instead of causing a parse error.
-    match serde_json::from_str::<Vec<LlmTriple>>(&json_candidate) {
-        Ok(triples) => dedupe_triples(triples.into_iter().filter_map(LlmTriple::cleaned).collect()),
-        Err(_) => {
-            // Fast path failed — parse each object individually so one bad triple
-            // doesn't spoil the rest. Gemma sometimes omits fields or produces
-            // malformed entries in the middle of an otherwise valid array.
-            let valid_triples = dedupe_triples(
-                extract_json_objects(&normalized_content)
-                    .into_iter()
-                    .filter_map(|obj| parse_single_triple(&obj))
-                    .collect(),
-            );
-
-            if valid_triples.is_empty() {
-                log::warn!(
-                    target: log_target(&format!("{log_prefix}[triples]")),
-                    "failed to parse any triples"
-                );
-                log::debug!(
-                    target: log_target(&format!("{log_prefix}[triples]")),
-                    "normalized_len={}, candidate_len={}",
-                    normalized_content.chars().count(),
-                    json_candidate.chars().count(),
-                );
-            } else {
-                log::debug!(
-                    target: log_target(&format!("{log_prefix}[triples]")),
-                    "parse fallback ok: parsed={}, object_candidates={}, candidate_len={}",
-                    valid_triples.len(),
-                    normalized_content.matches('{').count(),
-                    json_candidate.chars().count(),
-                );
-            }
-
-            valid_triples
-        }
+    let change_id = crate::alias_revisions::current_revision(&tx, &item_id, asset_id)
+        .map_err(|e| e.to_string())?;
+    let text = match asset_id {
+        Some(id) => text_provider::get_asset_text(&tx, id)?,
+        None => text_provider::get_item_text(&tx, &item_id)?,
+    };
+    if text.trim().is_empty() {
+        return Err(if asset_id.is_some() {
+            "No text available for triple extraction on this asset".into()
+        } else {
+            "No text available for triple extraction".into()
+        });
     }
+    let snapshot = TripleSnapshot {
+        item_id,
+        change_id,
+        item_text_digest: asset_id
+            .is_none()
+            .then(|| Sha256::digest(text.as_bytes()).into()),
+    };
+    Ok((snapshot, text))
 }
 
-fn fn_uuid_v4() -> String {
-    uuid::Uuid::new_v4().to_string()
-}
-
-fn fn_now_millis() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_millis() as i64
-}
-
-/// Store parsed LLM triples into the `triples` table for an item-level job.
-/// Deletes existing triples for the item before inserting new ones.
-fn store_triples_for_item(
-    conn: &rusqlite::Connection,
-    item_id: &str,
-    raw_json: &str,
-    log_prefix: &str,
-) -> Result<usize, String> {
-    let triples = parse_triples_json(raw_json, log_prefix);
-
-    // Delete old triples for this item (no asset_id filter => item-level)
-    conn.execute("DELETE FROM triples WHERE item_id = ?1", params![item_id])
-        .map_err(|e| format!("Failed to delete old triples for item: {e}"))?;
-
-    let mut count = 0;
-    for triple in &triples {
-        conn.execute(
-            "INSERT INTO triples (id, item_id, subject, predicate, object, created_at, evidence_text)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-            params![
-                fn_uuid_v4(),
-                item_id,
-                triple.subject,
-                triple.predicate,
-                triple.object,
-                fn_now_millis(),
-                triple.evidence,
-            ],
-        )
-        .map_err(|e| format!("Failed to insert triple: {e}"))?;
-        count += 1;
-    }
-    Ok(count)
-}
-
-/// Store parsed LLM triples into the `triples` table for an asset-level job.
-/// Deletes existing triples for the specific asset before inserting new ones.
-fn store_triples_for_asset(
-    conn: &rusqlite::Connection,
-    item_id: &str,
-    asset_id: &str,
-    raw_json: &str,
-    log_prefix: &str,
-) -> Result<usize, String> {
-    let triples = parse_triples_json(raw_json, log_prefix);
-    replace_triples_for_asset(conn, item_id, asset_id, &triples)?;
-    Ok(triples.len())
-}
-
-/// Delete+insert of one asset's triples with no transaction of its own, for
-/// callers that already hold one (the batch queue commit).
 /// The history row of an LLM flow over one asset: the engine and model the
 /// settings select for that flow. Under `llm_mode = auto` (Pro) the engine is
 /// chosen per run, so the row names both candidates. The model is the one the
@@ -1603,7 +1548,7 @@ pub(crate) fn ocr_correction_history_event(
 /// UTF-16 span (end exclusive) of `evidence` in `text`, matching words exactly
 /// and any run of whitespace as any other. `None` when it does not occur, so a
 /// reader never highlights a wrong span.
-fn evidence_span(text: &str, evidence: &str) -> Option<(usize, usize)> {
+pub(crate) fn evidence_span(text: &str, evidence: &str) -> Option<(usize, usize)> {
     let words: Vec<String> = evidence.split_whitespace().map(regex::escape).collect();
     if words.is_empty() {
         return None;
@@ -1614,45 +1559,24 @@ fn evidence_span(text: &str, evidence: &str) -> Option<(usize, usize)> {
     Some((utf16(found.start()), utf16(found.end())))
 }
 
-pub(crate) fn replace_triples_for_asset(
+pub(crate) fn publish_triples(
     conn: &rusqlite::Connection,
     item_id: &str,
-    asset_id: &str,
+    asset_id: Option<&str>,
+    change_id: i64,
     triples: &[LlmTriple],
 ) -> Result<(), String> {
-    conn.execute(
-        "DELETE FROM triples WHERE item_id = ?1 AND asset_id = ?2",
-        params![item_id, asset_id],
-    )
-    .map_err(|e| format!("Failed to delete old triples for asset: {e}"))?;
-
-    // The span is resolved against the asset's text as stored now, the text the
-    // reader highlights. Unreadable text keeps the sentence without a span.
-    let text = crate::nlp::text_provider::get_asset_text(conn, asset_id).unwrap_or_default();
-    for triple in triples {
-        let span = triple
-            .evidence
-            .as_deref()
-            .and_then(|evidence| evidence_span(&text, evidence));
-        conn.execute(
-            "INSERT INTO triples (id, item_id, asset_id, subject, predicate, object, created_at,
-                                  evidence_text, evidence_start, evidence_end)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
-            params![
-                fn_uuid_v4(),
-                item_id,
-                asset_id,
-                triple.subject,
-                triple.predicate,
-                triple.object,
-                fn_now_millis(),
-                triple.evidence,
-                span.map(|(start, _)| start as i64),
-                span.map(|(_, end)| end as i64),
-            ],
-        )
-        .map_err(|e| format!("Failed to insert triple: {e}"))?;
-    }
+    let text = asset_id
+        .map(|id| text_provider::get_asset_text(conn, id))
+        .transpose()?
+        .unwrap_or_default();
+    crate::alias_revisions::commands::replace_triples(conn, item_id, asset_id, &text, triples)
+        .map_err(|e| e.to_string())?;
+    crate::alias_revisions::certify(conn, item_id, asset_id, change_id, "triples")
+        .map_err(|e| e.to_string())?;
+    let Some(asset_id) = asset_id else {
+        return Ok(());
+    };
     let event = llm_history_event(
         conn,
         asset_id,
@@ -1675,12 +1599,17 @@ pub(crate) fn extract_triples_for_asset_blocking(
     app_handle: &AppHandle,
     db_path: &std::path::Path,
     asset_id: &str,
-) -> Result<Vec<LlmTriple>, String> {
+) -> Result<(String, i64, Vec<LlmTriple>), String> {
     let job = LlmJob::ExtractTriplesAsset {
         asset_id: asset_id.to_string(),
     };
-    let (output, prefix, _) = run_asset_job_blocking(app_handle, db_path, &job)?;
-    Ok(parse_triples_json(&output, prefix))
+    let (output, snapshot, _) = run_asset_job_blocking(app_handle, db_path, &job)?;
+    let snapshot = snapshot.ok_or("Incomplete triple extraction")?;
+    Ok((
+        snapshot.item_id,
+        snapshot.change_id,
+        parse_triples_json(&output)?,
+    ))
 }
 
 /// The same for a user-defined schema (T-51): returns the model's raw
@@ -2184,14 +2113,13 @@ pub(crate) fn planned_asset_llm_model(
 }
 
 /// Runs one asset job outside the LLM queue, choosing the local engine or
-/// OpenRouter the same way the queue worker does. Returns the raw output and
-/// the log prefix of the engine that produced it, plus the loaded model's name
-/// when that engine is the local one.
+/// OpenRouter the same way the queue worker does. Return the output, its
+/// triples snapshot (if applicable), and the model name for local jobs.
 fn run_asset_job_blocking(
     app_handle: &AppHandle,
     db_path: &std::path::Path,
     job: &LlmJob,
-) -> Result<(String, &'static str, Option<String>), String> {
+) -> Result<(String, Option<TripleSnapshot>, Option<String>), String> {
     let conn = crate::db::open::open_archive_connection(db_path)?;
     let api_key = settings::get_setting(&conn, "openrouter_api_key").unwrap_or_default();
     let custom_endpoint = resolve_custom_endpoint(&conn)?;
@@ -2216,7 +2144,7 @@ fn run_asset_job_blocking(
             );
             match local {
                 Ok((generated, model)) => {
-                    return Ok((generated.output, LLM_LOCAL_PREFIX, Some(model)))
+                    return Ok((generated.output, generated.triple_snapshot, Some(model)))
                 }
                 // Same fallback as the worker: only "auto" with a key goes remote.
                 // A custom endpoint counts as a remote route (it needs no key).
@@ -2253,7 +2181,7 @@ fn run_asset_job_blocking(
     let generated = tauri::async_runtime::block_on(crate::processing::usage::in_async(
         execute_remote_job_request(&client, &request, app_handle),
     ))?;
-    Ok((generated.output, LLM_CLOUD_PREFIX, None))
+    Ok((generated.output, generated.triple_snapshot, None))
 }
 
 // ---------------------------------------------------------------------------
@@ -2443,6 +2371,7 @@ impl LlmQueue {
                     .await
                     {
                         Ok(Ok(run)) => Ok(JobExecutionOutput {
+                            triple_snapshot: None,
                             output: run.corrected,
                             ocr_extraction_snapshot: Some(run.expected_extraction),
                             correction_engine: Some(run.engine),
@@ -2609,7 +2538,14 @@ impl LlmQueue {
                         let notice = generated.notice.clone();
                         let output = match persist_generated_job_output(&conn, &job, &generated) {
                             Ok(output) => output,
-                            Err(error) if matches!(&job, LlmJob::CorrectOcrAsset { .. }) => {
+                            Err(error)
+                                if matches!(
+                                    &job,
+                                    LlmJob::CorrectOcrAsset { .. }
+                                        | LlmJob::ExtractTriples { .. }
+                                        | LlmJob::ExtractTriplesAsset { .. }
+                                ) =>
+                            {
                                 emit_error(&app_handle, &id, job_name, &error);
                                 continue;
                             }
@@ -2621,59 +2557,6 @@ impl LlmQueue {
                                 generated.output
                             }
                         };
-                        // Parse triples from LLM response and store in `triples` table
-                        // so the Semantic Triples section UI shows LLM-extracted triples.
-                        match &job {
-                            LlmJob::ExtractTriples { item_id } => {
-                                match store_triples_for_item(
-                                    &conn,
-                                    item_id,
-                                    &output,
-                                    &job_log_prefix,
-                                ) {
-                                    Ok(count) => log::info!(
-                                        target: log_target(&job_log_prefix),
-                                        "Stored {count} triples for item {item_id}"
-                                    ),
-                                    Err(e) => log::warn!(
-                                        target: log_target(&job_log_prefix),
-                                        "Warning: failed to store triples for item {item_id}: {e}"
-                                    ),
-                                }
-                            }
-                            LlmJob::ExtractTriplesAsset { asset_id } => {
-                                // Resolve item_id from asset_id for the triples table
-                                match crate::nlp::lookup_item_id_for_asset(&conn, asset_id) {
-                                    Ok(Some(item_id)) => {
-                                        match store_triples_for_asset(
-                                            &conn,
-                                            &item_id,
-                                            asset_id,
-                                            &output,
-                                            &job_log_prefix,
-                                        ) {
-                                            Ok(count) => log::info!(
-                                                target: log_target(&job_log_prefix),
-                                                "Stored {count} triples for asset {asset_id}"
-                                            ),
-                                            Err(e) => log::warn!(
-                                                target: log_target(&job_log_prefix),
-                                                "Warning: failed to store triples for asset {asset_id}: {e}"
-                                            ),
-                                        }
-                                    }
-                                    Ok(None) => log::warn!(
-                                        target: log_target(&job_log_prefix),
-                                        "Warning: no item_id found for asset {asset_id}, skipping triples storage"
-                                    ),
-                                    Err(e) => log::warn!(
-                                        target: log_target(&job_log_prefix),
-                                        "Warning: failed to lookup item_id for asset {asset_id}: {e}"
-                                    ),
-                                }
-                            }
-                            _ => {} // Other job types don't produce triples
-                        }
 
                         emit_progress(&app_handle, &id, job_name, 100);
                         emit_complete(&app_handle, &id, job_name, &output, notice);
@@ -3030,6 +2913,7 @@ fn process_job(
     let n_ctx = engine.n_ctx();
     let log_prefix = llm_job_prefix(false, job);
     let mut ocr_extraction_snapshot = None;
+    let mut triple_snapshot = None;
 
     let output = match job {
         LlmJob::ExtractEntities { item_id } => {
@@ -3059,18 +2943,21 @@ fn process_job(
             engine.generate(&p, max_tokens_for(job), &log_prefix)
         }
 
-        LlmJob::ExtractTriples { item_id } => {
-            let text = text_provider::get_item_text(conn, item_id)?;
-            if text.is_empty() {
-                return Err("No text available for triple extraction".to_string());
-            }
+        LlmJob::ExtractTriples { .. } | LlmJob::ExtractTriplesAsset { .. } => {
+            let (snapshot, text) = triple_input(conn, job)?;
             let truncated = truncate_text_for_context(n_ctx, max_tokens_for(job), &text);
             let p = prompt::gemma_wrap(&render_prompt_from_settings(
                 conn,
                 GenerationFlow::Triplets,
                 &truncated,
             ));
-            engine.generate_triples(&p, max_tokens_for(job), &log_prefix)
+            let (output, hit_budget) =
+                engine.generate_triples(&p, max_tokens_for(job), &log_prefix)?;
+            // Reject incomplete runs after routing: they must not trigger auto fallback.
+            if !hit_budget && truncated == text {
+                triple_snapshot = Some(snapshot);
+            }
+            Ok(output)
         }
 
         LlmJob::Summarize { item_id } => {
@@ -3155,20 +3042,6 @@ fn process_job(
             engine.generate(&p, max_tokens_for(job), &log_prefix)
         }
 
-        LlmJob::ExtractTriplesAsset { asset_id } => {
-            let text = text_provider::get_asset_text(conn, asset_id)?;
-            if text.is_empty() {
-                return Err("No text available for triple extraction on this asset".to_string());
-            }
-            let truncated = truncate_text_for_context(n_ctx, max_tokens_for(job), &text);
-            let p = prompt::gemma_wrap(&render_prompt_from_settings(
-                conn,
-                GenerationFlow::Triplets,
-                &truncated,
-            ));
-            engine.generate_triples(&p, max_tokens_for(job), &log_prefix)
-        }
-
         LlmJob::ExtractSchemaAsset {
             asset_id,
             fields,
@@ -3205,6 +3078,7 @@ fn process_job(
         }
     }?;
     Ok(JobExecutionOutput {
+        triple_snapshot,
         output,
         ocr_extraction_snapshot,
         correction_engine: None,
@@ -3390,6 +3264,7 @@ pub(crate) struct RemoteJobRequest {
     pub(crate) route: route::FlowRoute,
     pub(crate) truncate_to_sentence_boundary: bool,
     pub(crate) ocr_extraction_snapshot: Option<String>,
+    triple_snapshot: Option<TripleSnapshot>,
 }
 
 async fn execute_remote_job_request(
@@ -3424,6 +3299,15 @@ async fn execute_remote_job_request(
                 .generate_with_image(&request.prompt, &image, &request.generation.params)
                 .await?
         }
+        None if request.triple_snapshot.is_some() => {
+            let answer = client
+                .generate_with_usage(&request.prompt, &request.generation.params)
+                .await?;
+            if !answer.complete {
+                return Err("Incomplete triple extraction".into());
+            }
+            answer.text
+        }
         None => {
             client
                 .generate(&request.prompt, &request.generation.params)
@@ -3439,6 +3323,7 @@ async fn execute_remote_job_request(
     Ok(JobExecutionOutput {
         output,
         ocr_extraction_snapshot: request.ocr_extraction_snapshot.clone(),
+        triple_snapshot: request.triple_snapshot.clone(),
         correction_engine: None,
         notice: None,
     })
@@ -3493,6 +3378,7 @@ pub(crate) fn prepare_remote_job_request(
     let (generation, route) = remote_generation_config_for_job(conn, job)?;
     let max_tokens = generation.params.max_tokens;
     let mut ocr_extraction_snapshot = None;
+    let mut triple_snapshot = None;
 
     let prepared: Result<PreparedRemotePrompt, String> = match job {
         LlmJob::ExtractEntities { item_id } => {
@@ -3524,14 +3410,14 @@ pub(crate) fn prepare_remote_job_request(
             })
         }
 
-        LlmJob::ExtractTriples { item_id } => {
-            let text = text_provider::get_item_text(conn, item_id)?;
-            if text.is_empty() {
-                return Err("No text available for triple extraction".to_string());
+        LlmJob::ExtractTriples { .. } | LlmJob::ExtractTriplesAsset { .. } => {
+            let (snapshot, text) = triple_input(conn, job)?;
+            if truncate_text_for_context(n_ctx, max_tokens, &text) != text {
+                return Err("Incomplete triple extraction: input exceeds context".into());
             }
-            let truncated = truncate_text_for_context(n_ctx, max_tokens, &text);
+            triple_snapshot = Some(snapshot);
             Ok(PreparedRemotePrompt {
-                prompt: render_prompt_from_settings(conn, GenerationFlow::Triplets, &truncated),
+                prompt: render_prompt_from_settings(conn, GenerationFlow::Triplets, &text),
                 max_tokens,
                 truncate_to_sentence_boundary: false,
             })
@@ -3631,19 +3517,6 @@ pub(crate) fn prepare_remote_job_request(
             })
         }
 
-        LlmJob::ExtractTriplesAsset { asset_id } => {
-            let text = text_provider::get_asset_text(conn, asset_id)?;
-            if text.is_empty() {
-                return Err("No text available for triple extraction on this asset".to_string());
-            }
-            let truncated = truncate_text_for_context(n_ctx, max_tokens, &text);
-            Ok(PreparedRemotePrompt {
-                prompt: render_prompt_from_settings(conn, GenerationFlow::Triplets, &truncated),
-                max_tokens,
-                truncate_to_sentence_boundary: false,
-            })
-        }
-
         LlmJob::ExtractSchemaAsset {
             asset_id,
             fields,
@@ -3693,6 +3566,7 @@ pub(crate) fn prepare_remote_job_request(
     debug_assert_eq!(prepared.max_tokens, generation.params.max_tokens);
     Ok(RemoteJobRequest {
         prompt,
+        triple_snapshot,
         visual_source_path,
         generation,
         route,
@@ -3700,6 +3574,9 @@ pub(crate) fn prepare_remote_job_request(
         ocr_extraction_snapshot,
     })
 }
+
+#[cfg(test)]
+mod triple_reconciliation_tests;
 
 #[cfg(test)]
 mod tests {
@@ -4214,7 +4091,8 @@ mod tests {
           {"subject":"Ana","predicate":"vive en","object":"Lima","evidence":"   "},
           {"subject":"Luis","predicate":"es","object":"juez"}
         ]"#;
-        let evidence: Vec<Option<String>> = parse_triples_json(raw, "[test]")
+        let evidence: Vec<Option<String>> = parse_triples_json(raw)
+            .unwrap()
             .into_iter()
             .map(|triple| triple.evidence)
             .collect();

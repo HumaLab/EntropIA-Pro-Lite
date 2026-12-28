@@ -52,6 +52,8 @@ export interface TypedSuggestionsHost {
   aliases: () => readonly EntityAlias[] | null
   /** A change is being saved, by this or by anything else on the screen. */
   busy: () => boolean
+  /** An edit can invalidate a group while its pre-write checks are pending. */
+  revision?: () => number
   /** Reads the saved aliases again; a failure is the host's to show. */
   reloadAliases: () => Promise<void>
   /** Why the last change was refused, or null when another one starts. */
@@ -63,6 +65,16 @@ export type TypedSuggestions = ReturnType<typeof createTypedSuggestions>
 /** Kinds that share one read: years, months, days and hours are all stored as dates. */
 function sourceOf(kind: TypedKind): TypedKind {
   return isTemporalKind(kind) ? 'date' : kind
+}
+
+export function describeInterruptedMerge(
+  canonical: string,
+  saved: readonly string[],
+  problem = t('entityGroupMerge.changed')
+): string {
+  if (!saved.length) return problem
+  const names = saved.map((name) => `${name} → ${canonical}`).join(' · ')
+  return `${problem} ${t('entityGroupMerge.partial', { names })}`
 }
 
 export function createTypedSuggestions(host: TypedSuggestionsHost) {
@@ -118,7 +130,7 @@ export function createTypedSuggestions(host: TypedSuggestionsHost) {
 
   /**
    * Reads these kinds again, keeping what is on screen meanwhile. Never rejects.
-   * `distinct` is only for the first load of the screen, which shares its reads.
+   * `distinct` shares reads within one snapshot, never across revisions.
    */
   async function load(
     kinds: readonly TypedKind[] = TYPED_KINDS,
@@ -227,6 +239,7 @@ export function createTypedSuggestions(host: TypedSuggestionsHost) {
     variants: readonly string[],
     check: () => Promise<AliasGuard | string>
   ): Promise<string | null> {
+    const revision = host.revision?.()
     accepting = key
     host.report(null)
     const saved: string[] = []
@@ -235,6 +248,7 @@ export function createTypedSuggestions(host: TypedSuggestionsHost) {
       const fresh = await check()
       if (typeof fresh === 'string') return fresh
       for (const name of variants) {
+        if (revision !== host.revision?.()) return describeInterruptedMerge(canonical, saved)
         current = name
         if (fresh.isMerged(name, canonical)) continue
         await getStore().entityAliases.upsert({ alias: name, canonical })
@@ -243,9 +257,7 @@ export function createTypedSuggestions(host: TypedSuggestionsHost) {
       return null
     } catch (failure) {
       const problem = describeEntityAliasError(failure, current, canonical, t)
-      if (!saved.length) return problem
-      const names = saved.map((name) => `${name} → ${canonical}`).join(' · ')
-      return `${problem} ${t('entityGroupMerge.partial', { names })}`
+      return describeInterruptedMerge(canonical, saved, problem)
     } finally {
       // Also after a failure: some variants may have been saved, or have changed.
       await refreshEntityAliases()

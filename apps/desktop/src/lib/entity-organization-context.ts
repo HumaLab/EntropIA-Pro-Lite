@@ -7,6 +7,7 @@
  * are compared here, in one pass, because it cannot fold accents and is much
  * slower at it than reading them. A caller that has them already can share them.
  */
+import { EntityRepo } from '@entropia/store'
 import {
   acronymPairs,
   scoreAcronymPairs,
@@ -19,7 +20,7 @@ import { createTauriDbClient } from './tauri-db-client'
 import { foldText } from './text-fold'
 
 const ORGANIZATION_MENTION = `entity_type IN ('organization', 'institution')
-     AND (source IS NULL OR source <> 'manual_deleted')`
+     AND ${EntityRepo.aliasMention}`
 
 const SPELLINGS_SQL = `SELECT value, COUNT(*) AS mentions
     FROM entities
@@ -49,7 +50,7 @@ const DOCUMENTS_SQL = `WITH ${NAMES}
     )
    GROUP BY pair`
 
-const RELATIONS_SQL = 'SELECT DISTINCT subject, object FROM triples'
+const RELATIONS_SQL = `SELECT DISTINCT subject, object FROM triples WHERE ${EntityRepo.aliasRelation}`
 
 interface CountRow {
   pair: number

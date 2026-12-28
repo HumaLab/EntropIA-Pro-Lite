@@ -1,3 +1,4 @@
+pub mod alias_revisions;
 mod app_logs;
 mod app_package;
 mod archive_close;
@@ -1211,6 +1212,8 @@ pub fn run() {
             // `fail(...)` shows the dialog instead of ending the process.
             let migrations = db::repairs::migrate_archive(&mut ui_conn)
                 .map_err(|error| fail(error.context(), error.detail()))?;
+            alias_revisions::install(&mut ui_conn)
+                .map_err(|error| fail("Revisiones de alias", error.to_string()))?;
             if let (Some(first), Some(last)) = (
                 migrations.applied.first().copied(),
                 migrations.applied.last().copied(),
@@ -1701,6 +1704,7 @@ pub fn run() {
                 nlp_sender,
             );
             nlp::start_embedding_scheduler(db_path.clone());
+            alias_revisions::refresh::start(app.handle().clone(), db_path.clone());
 
             // Transcription queue: faster-whisper subprocess for audio transcription.
             // Each job spawns a Python process, no persistent state needed.
@@ -2037,6 +2041,8 @@ pub fn run() {
             transcription::commands::list_transcription_versions,
             transcription::commands::restore_transcription_version,
             audio_preview::prepare_audio_preview,
+            alias_revisions::commands::alias_revision_preview,
+            alias_revisions::commands::alias_revision_confirm,
             llm::commands::llm_extract_entities,
             llm::commands::llm_extract_triples,
             llm::commands::llm_summarize,

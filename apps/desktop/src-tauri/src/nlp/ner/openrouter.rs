@@ -29,7 +29,7 @@ pub fn build_ner_prompt(template: &str, text: &str) -> String {
     crate::llm::prompt::render_template(template, text)
 }
 
-pub async fn extract_entities_with_openrouter(
+pub(crate) async fn extract_mentions_with_openrouter(
     remote: super::RemoteNerSettings,
     text: &str,
     protected_entities: &[Entity],
@@ -61,14 +61,40 @@ pub async fn extract_entities_with_openrouter(
         .await
         .map_err(|error| describe_openrouter_failure(&error))?;
 
-    parse_openrouter_entities(text, protected_entities, &raw, &model_name)
+    parse_openrouter_mentions(text, protected_entities, &raw, &model_name)
 }
 
+#[cfg(test)]
 pub fn parse_openrouter_entities(
     text: &str,
     protected_entities: &[Entity],
     raw_response: &str,
     model_name: &str,
+) -> Result<Vec<Entity>, String> {
+    parse_openrouter_mentions(text, protected_entities, raw_response, model_name)
+        .map(super::unique_entities)
+}
+
+pub(crate) fn parse_openrouter_mentions(
+    text: &str,
+    protected_entities: &[Entity],
+    raw_response: &str,
+    model_name: &str,
+) -> Result<Vec<Entity>, String> {
+    parse_mentions(text, protected_entities, raw_response, model_name, false)
+}
+
+#[cfg(any(feature = "local-ml", test))]
+pub(crate) fn parse_local_window(text: &str, raw: &str) -> Result<Vec<Entity>, String> {
+    parse_mentions(text, &[], raw, crate::llm::MODEL_FILENAME, true)
+}
+
+fn parse_mentions(
+    text: &str,
+    protected_entities: &[Entity],
+    raw_response: &str,
+    model_name: &str,
+    require_complete: bool,
 ) -> Result<Vec<Entity>, String> {
     let content = strip_markdown_fences(raw_response);
     let json = extract_json_payload(&content)?;
@@ -80,14 +106,19 @@ pub fn parse_openrouter_entities(
         NerPayload::Object { entities } => entities,
     };
 
-    let mut deduped_keys = std::collections::HashSet::new();
     let mut entities = Vec::new();
     for raw in raw_entities {
         let value = sanitize_entity_value(&raw.value);
         if value.is_empty() {
+            if require_complete {
+                return Err("Empty entity in local NER window".into());
+            }
             continue;
         }
         let Some(entity_type) = parse_openrouter_entity_type(&raw.entity_type) else {
+            if require_complete {
+                return Err("Unknown entity type in local NER window".into());
+            }
             continue;
         };
         let (start_offset, end_offset) = match (raw.start_offset, raw.end_offset) {
@@ -109,17 +140,50 @@ pub fn parse_openrouter_entities(
             continue;
         }
 
-        let key = (
-            normalize_entity_value(&entity.value),
-            entity.entity_type.as_str().to_string(),
-        );
-        if deduped_keys.insert(key) {
-            entities.push(entity);
-        }
+        entities.push(entity);
     }
 
-    entities.sort_by_key(|entity| entity.start_offset);
     Ok(entities)
+}
+
+/// A replacement cannot salvage a subset: even an empty array is authoritative.
+/// Validate every mention against this revision before deduplicating it.
+pub(crate) fn parse_alias_entities(text: &str, raw: &str, model: &str) -> Option<Vec<Entity>> {
+    let rows: Vec<RawNerEntity> = serde_json::from_str(raw).ok()?;
+    let mut seen = std::collections::HashSet::new();
+    let mut entities = Vec::new();
+    for row in rows {
+        let value = sanitize_entity_value(&row.value);
+        let entity_type = parse_openrouter_entity_type(&row.entity_type)?;
+        let confidence = row.confidence.unwrap_or(0.95);
+        if value.is_empty() || !(0.0..=1.0).contains(&confidence) {
+            return None;
+        }
+        let length = value.chars().count();
+        let start = match (row.start_offset, row.end_offset) {
+            (None, None) => text[..text.find(&value)?].chars().count(),
+            (Some(start), Some(end))
+                if end.checked_sub(start)? == length
+                    && text.chars().skip(start).take(length).eq(value.chars()) =>
+            {
+                start
+            }
+            _ => return None,
+        };
+        if seen.insert((normalize_entity_value(&value), entity_type.as_str())) {
+            entities.push(Entity {
+                entity_type,
+                value,
+                start_offset: start,
+                end_offset: start + length,
+                confidence,
+                source: EntitySource::Llm,
+                model_name: Some(model.to_string()),
+            });
+        }
+    }
+    entities.sort_by_key(|entity| entity.start_offset);
+    Some(entities)
 }
 
 /// Statuses that only the person can fix: a rejected or unfunded key, or a

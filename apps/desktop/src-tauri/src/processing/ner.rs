@@ -22,7 +22,17 @@ pub const NER_TASK_CONTRACT: &str = "ner:v1";
 #[derive(Debug, Clone)]
 pub struct NerComputeOutput {
     pub item_id: String,
+    pub change_id: i64,
     pub entities: Vec<Entity>,
+}
+
+fn ner_receipt(count: usize) -> (String, String) {
+    let outcome = if count == 0 {
+        "no_entities"
+    } else {
+        "entities"
+    };
+    (outcome.into(), format!(r#"{{"entities":{count}}}"#))
 }
 
 /// Writes the asset's automatic entities inside the commit transaction. An
@@ -31,12 +41,20 @@ pub struct NerComputeOutput {
 pub fn publish_ner_output(
     conn: &Connection,
     asset_id: &str,
-    output: &NerComputeOutput,
-) -> Result<(), String> {
+    output: &mut NerComputeOutput,
+) -> Result<Option<(String, String)>, String> {
     if output.entities.is_empty() {
-        return Ok(());
+        // Preserve the executor's distinction between no text and no matches.
+        return Ok(None);
     }
-    ner::replace_entities_for_asset(conn, &output.item_id, asset_id, &output.entities)
+    output.entities = ner::publish_entities(
+        conn,
+        &output.item_id,
+        Some(asset_id),
+        output.change_id,
+        &output.entities,
+    )?;
+    Ok(Some(ner_receipt(output.entities.len())))
 }
 
 /// Missing keys or engines park the task for the person to fix settings;
@@ -137,10 +155,11 @@ impl Executor for NerExecutor {
             }
             Err(error) => return fatal("storage_unavailable", error),
         };
-        let input = match ner::prepare_ner_candidates_for_asset(&conn, &item_id, &task.asset_id) {
+        let input = match ner::prepare_ner_candidates(&conn, &item_id, Some(&task.asset_id)) {
             Ok(input) => input,
             Err(error) => return fatal("storage_unavailable", error),
         };
+        let change_id = input.change_id;
         let fallback = crate::nlp::ner_fallback_config(&conn);
         drop(conn);
         if input.text.trim().is_empty() {
@@ -152,6 +171,7 @@ impl Executor for NerExecutor {
                 },
                 Some(NerComputeOutput {
                     item_id,
+                    change_id,
                     entities: Vec::new(),
                 }),
             );
@@ -160,22 +180,18 @@ impl Executor for NerExecutor {
             return done(ExecOutput::Stopped, None);
         }
         let result = tauri::async_runtime::block_on(super::usage::in_async(
-            crate::nlp::run_configured_ner_input(&self.app, &self.db_path, fallback, input),
+            crate::nlp::run_configured_ner_input(&self.app, &self.db_path, fallback, &input),
         ));
         match result {
             Ok(entities) => {
-                let count = entities.len();
+                let (outcome, receipt) = ner_receipt(entities.len());
                 done(
-                    ExecOutput::Success {
-                        outcome: if count == 0 {
-                            "no_entities"
-                        } else {
-                            "entities"
-                        }
-                        .to_string(),
-                        receipt: format!(r#"{{"entities":{count}}}"#),
-                    },
-                    Some(NerComputeOutput { item_id, entities }),
+                    ExecOutput::Success { outcome, receipt },
+                    Some(NerComputeOutput {
+                        item_id,
+                        change_id,
+                        entities,
+                    }),
                 )
             }
             Err(error) => done(map_ner_error(&error), None),

@@ -1,0 +1,194 @@
+use super::*;
+#[cfg(any(feature = "local-ml", test))]
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::time::Duration;
+use tauri::Emitter;
+
+#[cfg(any(feature = "local-ml", test))]
+#[derive(Default)]
+pub(super) struct Queue {
+    cursor: i64,
+    settling: HashMap<(String, Option<String>), i64>,
+}
+
+#[cfg(any(feature = "local-ml", test))]
+pub(super) struct Job {
+    item: String,
+    pub(super) asset: Option<String>,
+    token: i64,
+}
+
+#[cfg(any(feature = "local-ml", test))]
+impl Queue {
+    // One quiet polling interval per scope. Advance even on inference failure:
+    // the completion stays absent for explicit action or a future startup.
+    pub(super) fn poll(&mut self, db: &Connection) -> Result<Vec<Job>> {
+        let mut stmt = db.prepare(
+            "SELECT item_id, asset_id, max(change_id) FROM alias_revision_changes
+             WHERE change_id > ?1 GROUP BY item_id, asset_id ORDER BY max(change_id)",
+        )?;
+        let mut next = HashMap::new();
+        let mut rows = stmt.query([self.cursor])?;
+        let mut cursor = self.cursor;
+        while let Some(row) = rows.next()? {
+            let item: String = row.get(0)?;
+            cursor = row.get(2)?;
+            next.insert((item.clone(), Some(row.get(1)?)), cursor);
+            next.insert((item, None), cursor);
+        }
+        self.cursor = cursor;
+        let ready = std::mem::replace(&mut self.settling, next);
+        Ok(ready
+            .into_iter()
+            .filter(|(key, _)| !self.settling.contains_key(key))
+            .map(|((item, asset), token)| Job { item, asset, token })
+            .collect())
+    }
+}
+
+#[cfg(any(feature = "local-ml", test))]
+use crate::nlp::{ner, ner::types::Entity, text_provider};
+
+// Never count a page both on its own and inside the aggregate. Keep a
+// whole-item-only archive in that mode, even after a successful empty pass.
+// Mixed and new items use page evidence; old aggregate rows remain stale.
+pub(super) fn selected_scope(db: &Connection, item: &str, asset: Option<&str>) -> Result<bool> {
+    let whole: bool = db.query_row(
+        "WITH scopes AS (
+           SELECT asset_id FROM entities WHERE item_id=?1
+             AND coalesce(source,'') NOT IN ('manual','manual_deleted')
+           UNION ALL
+           SELECT asset_id FROM alias_revision_completions WHERE item_id=?1 AND stream='entities'
+         )
+         SELECT EXISTS(SELECT 1 FROM scopes WHERE asset_id IS NULL)
+            AND NOT EXISTS(SELECT 1 FROM scopes WHERE asset_id IS NOT NULL)",
+        [item],
+        |r| r.get(0),
+    )?;
+    Ok(whole == asset.is_none())
+}
+
+#[cfg(any(feature = "local-ml", test))]
+pub(super) fn snapshot(
+    db: &mut Connection,
+    job: &Job,
+) -> std::result::Result<Option<String>, String> {
+    let tx = db
+        .transaction_with_behavior(TransactionBehavior::Deferred)
+        .map_err(|e| e.to_string())?;
+    let pending: bool = tx
+        .query_row(
+            "SELECT EXISTS (SELECT 1 FROM alias_revision_scopes
+           WHERE item_id=?1 AND asset_id IS ?2 AND change_id=?3)
+         AND NOT EXISTS (SELECT 1 FROM alias_revision_completions
+           WHERE item_id=?1 AND asset_id IS ?2 AND change_id=?3 AND stream='entities')",
+            params![job.item, job.asset, job.token],
+            |r| r.get(0),
+        )
+        .map_err(|e| e.to_string())?;
+    if !pending
+        || !selected_scope(&tx, &job.item, job.asset.as_deref()).map_err(|e| e.to_string())?
+    {
+        return Ok(None);
+    }
+    match &job.asset {
+        Some(asset) => text_provider::get_asset_text(&tx, asset),
+        None => text_provider::get_item_text(&tx, &job.item),
+    }
+    .map(Some)
+}
+
+#[cfg(any(feature = "local-ml", test))]
+pub(super) fn finish(
+    db: &mut Connection,
+    job: &Job,
+    text: &str,
+    entities: Vec<Entity>,
+) -> Result<bool> {
+    let asset = job.asset.as_deref();
+    let result = publish(
+        db,
+        &job.item,
+        asset,
+        job.token,
+        Stream::LocalEntities,
+        |tx| {
+            if !ner::input_matches(tx, &job.item, asset, text)
+                .map_err(|_| rusqlite::Error::InvalidQuery)?
+            {
+                return Err(rusqlite::Error::QueryReturnedNoRows);
+            }
+            let stored = ner::surviving_mentions(tx, &job.item, asset, entities)?
+                .ok_or(rusqlite::Error::QueryReturnedNoRows)?;
+            ner::write_local_entities(tx, &job.item, asset, &stored)
+        },
+    );
+    // A skipped replacement must roll back before publish records completion.
+    match result {
+        Err(rusqlite::Error::QueryReturnedNoRows) => Ok(false),
+        other => other,
+    }
+}
+
+#[cfg(any(feature = "local-ml", test))]
+pub(super) fn run(
+    db: &mut Connection,
+    job: &Job,
+    extract: impl FnOnce(&str) -> std::result::Result<Vec<Entity>, String>,
+) -> std::result::Result<bool, String> {
+    let Some(text) = snapshot(db, job)? else {
+        return Ok(false);
+    };
+    let entities = extract(&text)?;
+    finish(db, job, &text, entities).map_err(|e| e.to_string())
+}
+
+pub(crate) fn start(app: tauri::AppHandle, path: PathBuf) {
+    std::thread::spawn(move || {
+        let Ok(db) = crate::db::open::open_archive_connection(&path) else {
+            log::warn!("Alias revision watcher unavailable");
+            return;
+        };
+        #[cfg(feature = "local-ml")]
+        let (mut db, mut queue) = (db, Queue::default());
+        let mut seen = 0_i64;
+        loop {
+            // Lite only watches the high-water mark; it never reads source text.
+            let latest = db.query_row(
+                "SELECT coalesce(max(change_id),0) FROM alias_revision_changes",
+                [],
+                |row| row.get::<_, i64>(0),
+            );
+            if let Ok(token) = latest {
+                if token != seen {
+                    seen = token;
+                    let _ = app.emit("alias-revisions-changed", ());
+                }
+                #[cfg(feature = "local-ml")]
+                if queue.cursor != seen || !queue.settling.is_empty() {
+                    match queue.poll(&db) {
+                        Ok(jobs) => {
+                            for job in jobs {
+                                match run(&mut db, &job, |text| {
+                                    ner::spacy::extract_mentions_with_spacy(&app, &path, text, &[])
+                                }) {
+                                    Ok(true) => {
+                                        let _ = app.emit("alias-revisions-changed", ());
+                                    }
+                                    Ok(false) => (),
+                                    Err(_) => log::warn!(
+                                        "Local Alias refresh pending for revision {}",
+                                        job.token
+                                    ),
+                                }
+                            }
+                        }
+                        Err(_) => log::warn!("Alias revision scan failed"),
+                    }
+                }
+            }
+            std::thread::sleep(Duration::from_secs(2));
+        }
+    });
+}

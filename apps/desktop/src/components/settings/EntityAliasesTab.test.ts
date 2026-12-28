@@ -40,7 +40,11 @@ const {
 // Its own reads are covered in EntityAliasKindFilter.test.ts.
 vi.mock('$lib/entity-alias-kinds', () => ({ loadAliasKinds: async () => new Map() }))
 vi.mock('$lib/entity-geo', () => ({ geoEntries: () => [] }))
-vi.mock('$lib/entity-match-context', () => ({ loadMatchContext: contextMock }))
+vi.mock('$lib/tauri-db-client', () => ({ createTauriDbClient: () => ({ select: async () => [] }) }))
+vi.mock('$lib/entity-match-context', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('$lib/entity-match-context')>()),
+  loadMatchContext: contextMock,
+}))
 vi.mock('$lib/entity-typed-store', async (importOriginal) => ({
   ...(await importOriginal<typeof import('$lib/entity-typed-store')>()),
   checkTypedMerge: checkMergeMock,

@@ -32,6 +32,9 @@ let aliases: { alias: string; canonical: string }[]
 beforeEach(() => {
   sqlite = new DatabaseSync(':memory:')
   sqlite.exec(schema)
+  sqlite.exec(
+    readFileSync(new URL('../../src-tauri/src/alias_revisions/schema.sql', import.meta.url), 'utf8')
+  )
   sqlite.exec("INSERT INTO collections (id, name, created_at, updated_at) VALUES ('c', 'C', 0, 0)")
   statements = []
   rowsRead = []
@@ -113,6 +116,23 @@ describe('shared documents', () => {
       { canonical: CGT, variants: ['C.G.T', 'CGT'], mentions: 2, totalMentions: 6 },
     ])
     expect(await counts()).toEqual([{ expansion: CGT, documents: 2, neighbors: 0 }])
+  })
+
+  it('drops stale spellings, shared documents and neighbors on a fresh read', async () => {
+    mention('keep', 'CGT')
+    mention('keep', CGT)
+    mention('old', 'C.G.T', 'institution')
+    mention('old', 'CGT')
+    mention('old', CGT)
+    triple('CGT', 'visits', 'Lima')
+    triple(CGT, 'visits', 'Lima')
+    expect(await counts()).toEqual([{ expansion: CGT, documents: 2, neighbors: 1 }])
+    sqlite.exec(`
+      INSERT INTO alias_revision_changes(item_id,asset_id,source_revision,changed_at)
+      VALUES ('old','a',1,1), ('relations','b',1,1);
+    `)
+    expect(await counts()).toEqual([{ expansion: CGT, documents: 1, neighbors: 0 }])
+    expect(await load()).toMatchObject([{ variants: ['CGT'], totalMentions: 2 }])
   })
 
   it('proposes nothing from the initials alone', async () => {

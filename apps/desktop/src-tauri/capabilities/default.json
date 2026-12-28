@@ -185,6 +185,8 @@
     "allow-list-transcription-versions",
     "allow-restore-transcription-version",
     "allow-prepare-audio-preview",
+    "allow-alias-revision-preview",
+    "allow-alias-revision-confirm",
     "allow-llm-extract-entities",
     "allow-llm-extract-triples",
     "allow-llm-summarize",

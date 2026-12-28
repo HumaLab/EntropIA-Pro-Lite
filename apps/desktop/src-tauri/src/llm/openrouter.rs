@@ -224,6 +224,7 @@ fn should_drop_reasoning(failure: &RequestFailure, request: &ChatCompletionReque
 #[derive(Debug)]
 pub(crate) struct ChatCompletion {
     pub text: String,
+    pub(super) complete: bool,
     pub model_id: String,
     pub input_tokens: Option<u64>,
 }
@@ -291,6 +292,31 @@ impl ProviderError {
 /// shows what came back without dumping a whole completion.
 const BODY_EXCERPT_CHARS: usize = 300;
 
+fn alias_answer(body: &[u8]) -> Option<String> {
+    let parsed: ChatCompletionBody = serde_json::from_slice(body).ok()?;
+    if parsed.error.is_some() || parsed.choices.len() != 1 {
+        return None;
+    }
+    let choice = parsed.choices.into_iter().next()?;
+    if choice.error.is_some() || choice.finish_reason.as_deref() != Some("stop") {
+        return None;
+    }
+    choice.message?.content
+}
+
+#[test]
+fn alias_inference_requires_a_complete_answer_even_for_empty_results() {
+    for reason in ["length", "error", "content_filter", "stop"] {
+        let body = format!(
+            r#"{{"choices":[{{"finish_reason":"{reason}","message":{{"content":"[]"}}}}]}}"#
+        );
+        assert_eq!(alias_answer(body.as_bytes()).is_some(), reason == "stop");
+        let answer = parse_chat_completion_body(&body, "requested").unwrap();
+        assert_eq!(answer.complete, reason == "stop");
+        assert_eq!(answer.text, "[]"); // Other flows still receive non-stop content.
+    }
+}
+
 /// Reads the answer out of a `200` body, turning every way it can carry no
 /// answer into a failure that says why.
 fn parse_chat_completion_body(
@@ -306,6 +332,7 @@ fn parse_chat_completion_body(
     if let Some(error) = parsed.error {
         return Err(RequestFailure::Payload(error.describe()));
     }
+    let single_choice = parsed.choices.len() == 1;
     let choice = parsed
         .choices
         .into_iter()
@@ -317,6 +344,7 @@ fn parse_chat_completion_body(
     match choice.message.and_then(|message| message.content) {
         Some(content) => Ok(ChatCompletion {
             text: content.trim().to_owned(),
+            complete: single_choice && choice.finish_reason.as_deref() == Some("stop"),
             model_id: parsed
                 .model
                 .as_str()
@@ -514,7 +542,7 @@ fn normalize_image_as_bounded_png(bytes: &[u8], limit: usize) -> Result<Vec<u8>,
 // OpenRouter client
 // ---------------------------------------------------------------------------
 
-const OPENROUTER_CHAT_URL: &str = "https://openrouter.ai/api/v1/chat/completions";
+pub(super) const OPENROUTER_CHAT_URL: &str = "https://openrouter.ai/api/v1/chat/completions";
 const OPENROUTER_API_BASE: &str = "https://openrouter.ai/api/v1";
 
 pub struct OpenRouterClient {
@@ -629,6 +657,49 @@ impl OpenRouterClient {
         self.send_request(self.build_multimodal_request(prompt, image, params))
             .await
             .map(|r| r.text)
+    }
+
+    /// Never enter `send_request`: consent excludes both the Vercel fallback
+    /// and HTTP redirects. Do not surface provider messages or request URLs.
+    pub(super) async fn generate_for_alias(
+        route: super::route::FlowRoute,
+        prompt: &str,
+        params: &OpenRouterGenerationParams,
+    ) -> Result<String, String> {
+        const FAILED: &str = "alias_request_failed";
+        let client = reqwest::Client::builder()
+            .user_agent(crate::USER_AGENT)
+            .timeout(Self::REQUEST_TIMEOUT)
+            .connect_timeout(Self::CONNECT_TIMEOUT)
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .map_err(|_| FAILED)?;
+        let sender = Self {
+            client,
+            api_key: route.api_key,
+            model: route.model,
+            custom_endpoint: route.endpoint,
+        };
+        let request = match (route.provider, sender.custom_endpoint.as_deref()) {
+            (FlowProvider::Custom, Some(url)) => sender.client.post(url),
+            (FlowProvider::OpenRouter, None) => sender
+                .client
+                .post(OPENROUTER_CHAT_URL)
+                .bearer_auth(&sender.api_key)
+                .header("HTTP-Referer", "https://hlab.com.ar/")
+                .header("X-Title", "EntropIA"),
+            _ => return Err(FAILED.into()),
+        };
+        let response = request
+            .json(&sender.build_request(prompt, params))
+            .send()
+            .await
+            .map_err(|_| FAILED)?;
+        if !response.status().is_success() {
+            return Err(FAILED.into());
+        }
+        let body = response.bytes().await.map_err(|_| FAILED)?;
+        alias_answer(&body).ok_or_else(|| "alias_invalid_response".into())
     }
 
     /// When OpenRouter fails for reasons of its own and a Vercel AI Gateway key

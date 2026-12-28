@@ -21,10 +21,11 @@
      * later read, a retry included, gets none and reads the archive again.
      */
     takeReads?: () => DistinctReader | undefined
+    refreshing?: boolean
     children: Snippet<[readonly T[], string]>
   }
 
-  let { rows, takeReads, children }: Props = $props()
+  let { rows, takeReads, refreshing = false, children }: Props = $props()
 
   let chosen = $state('all')
   /** Types by row and names, so an edited alias does not keep its old ones. */
@@ -69,8 +70,9 @@
     }
   }
 
-  // Follows the saved rows only: neither the search nor the chosen type reads again.
+  // Follows the saved rows and archive revisions: neither the search nor the chosen type reads again.
   $effect(() => {
+    if (refreshing) return
     void attempt
     const asked = rows
     let current = true

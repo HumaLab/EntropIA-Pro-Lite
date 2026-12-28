@@ -4,10 +4,24 @@ import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { dirname, resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { EntityAliasRepo, EntityRepo, createDrizzleClient, type DbClient } from '@entropia/store'
+import {
+  EntityAliasRepo,
+  EntityRepo,
+  TripleRepo,
+  createDrizzleClient,
+  type DbClient,
+} from '@entropia/store'
 import { invalidateEntityAliases } from './entity-aliases'
-import { readDistinctValues } from './entity-distinct'
-import { MAX_PLACES_PER_PAGE, loadDistinctTriples, loadMatchContext } from './entity-match-context'
+import { loadAliasKinds } from './entity-alias-kinds'
+import { checkTypedMerge } from './entity-typed-store'
+import { loadAliasRevisions } from './alias-revisions'
+import { readDistinctValues, shareRead } from './entity-distinct'
+import {
+  MAX_PLACES_PER_PAGE,
+  loadAliasMentions,
+  loadDistinctTriples,
+  loadMatchContext,
+} from './entity-match-context'
 
 const { state } = vi.hoisted(() => ({
   state: { client: null as unknown, store: null as unknown },
@@ -23,9 +37,15 @@ const schema = readFileSync(
   'utf8'
 )
 
+const revisionSchema = readFileSync(
+  new URL('../../src-tauri/src/alias_revisions/schema.sql', import.meta.url),
+  'utf8'
+)
+
 let sqlite: DatabaseSync
 let statements: string[]
 let nextId: number
+let relations: TripleRepo
 
 function run(sql: string, params: unknown[] = []) {
   statements.push(sql)
@@ -41,11 +61,13 @@ beforeEach(() => {
   statements = []
   nextId = 0
   const client = {
+    execute: async (sql: string, params?: unknown[]) => run(sql, params),
     select: async (sql: string, params?: unknown[]) => run(sql, params),
     selectRows: async (sql: string, params?: unknown[]) =>
       run(sql, params).map((row) => Object.values(row)),
   } as unknown as DbClient
   const db = createDrizzleClient(client)
+  relations = new TripleRepo(db)
   state.client = client
   state.store = { entities: new EntityRepo(db), entityAliases: new EntityAliasRepo(db) }
   invalidateEntityAliases()
@@ -68,6 +90,13 @@ function mention(
   { page = null, source = null }: { page?: string | null; source?: string | null } = {}
 ) {
   item(itemId)
+  if (page) {
+    sqlite
+      .prepare(
+        "INSERT OR IGNORE INTO assets (id,item_id,path,type,created_at) VALUES (?,?,'','image',0)"
+      )
+      .run(page, itemId)
+  }
   sqlite
     .prepare(
       'INSERT INTO entities (id, item_id, asset_id, entity_type, value, source, created_at) VALUES (?, ?, ?, ?, ?, ?, 0)'
@@ -93,7 +122,22 @@ function alias(aliasName: string, canonical: string) {
     .run(`alias:${key}`, key, aliasName, canonical)
 }
 
+it('keeps standalone store writes and replacement working without local revision tables', async () => {
+  item('doc')
+  const row = await relations.create({
+    itemId: 'doc',
+    subject: 'Ana',
+    predicate: 'visits',
+    object: 'Lima',
+  })
+  expect(await relations.update(row.id, { object: 'Salta' })).toEqual({ ...row, object: 'Salta' })
+  await relations.replaceByItemId('doc', [])
+  expect(await relations.findByItemId('doc')).toEqual([])
+})
+
 describe('loadMatchContext', () => {
+  beforeEach(() => sqlite.exec(revisionSchema))
+
   it('returns an empty map for an empty archive', async () => {
     expect(await loadMatchContext()).toEqual(new Map())
   })
@@ -215,6 +259,122 @@ describe('loadMatchContext', () => {
     const evidence = statements.filter((sql) => /from\s+"?(entities|triples)/i.test(sql))
     expect(evidence.length).toBeGreaterThan(0)
     expect(evidence.join('\n')).not.toContain('created_at')
+  })
+
+  it('keeps created and corrected relations across edits and automatic replacement, not reused ids', async () => {
+    mention('doc', 'person', 'Ana', { page: 'page' })
+    const original = { subject: 'Ana', predicate: 'visits', object: 'Salta' }
+    const corrected = { ...original, object: 'Lima' }
+    const manual = { ...original, object: 'Rosario' }
+    await relations.replaceByItemId('doc', [original, { ...original, assetId: 'page' }])
+    const page = (await relations.findByItemId('doc')).find((row) => row.assetId === 'page')!
+    const created = await relations.create({ itemId: 'doc', ...manual })
+    expect(created).toMatchObject({ ...manual, itemId: 'doc', assetId: null })
+    expect(await relations.update(page.id, { object: 'Lima' })).toEqual({ ...page, ...corrected })
+    sqlite.exec(revisionSchema)
+    sqlite.exec(`INSERT INTO processing_asset_revisions(asset_id,source_revision,invalidated_at)
+                 VALUES ('page',1,1)`)
+    expect(await loadDistinctTriples()).toEqual(expect.arrayContaining([manual, corrected]))
+    expect(await loadDistinctTriples()).not.toContainEqual(original)
+    await relations.replaceByItemId('doc', [original])
+    expect(await relations.findByItemId('doc')).toHaveLength(3)
+    expect(await loadDistinctTriples()).toEqual(expect.arrayContaining([manual, corrected]))
+    expect(await loadDistinctTriples()).not.toContainEqual(original)
+    sqlite
+      .prepare(
+        `INSERT OR REPLACE INTO triples(id,item_id,subject,predicate,object,created_at)
+                    VALUES (?, 'doc', 'Ana', 'visits', 'Paris', 0)`
+      )
+      .run(created.id)
+    expect(await loadDistinctTriples()).toEqual([corrected])
+  })
+
+  it('keeps one manual copy per scope across repeated matching extractions', async () => {
+    mention('doc', 'person', 'Ana', { page: 'page' })
+    const relation = { subject: 'Ana', predicate: 'visits', object: 'Lima' }
+    const manual = await relations.create({ itemId: 'doc', ...relation })
+    const page = { ...relation, assetId: 'page' }
+    for (let i = 0; i < 2; i++) {
+      await relations.replaceByItemId('doc', [relation, page])
+      const rows = await relations.findByItemId('doc')
+      expect(rows).toHaveLength(2)
+      expect(rows).toContainEqual(manual)
+      expect(rows).toContainEqual(expect.objectContaining(page))
+    }
+    await relations.replaceByItemId('doc', [])
+    expect(await relations.findByItemId('doc')).toEqual([manual])
+  })
+
+  it('rechecks alias types and collisions against the changed page and item, not its siblings', async () => {
+    mention('doc', 'person', 'Ana Paz', { page: 'edited' })
+    mention('doc', 'person', 'Ana Paz', { page: 'other' })
+    mention('doc', 'person', 'Old')
+    mention('doc', 'person', 'Luis Paz')
+    mention('keep', 'person', 'Luis Paz')
+    mention('doc', 'place', 'Rosario', { source: 'manual' })
+    mention('doc', 'person', 'New', { page: 'edited' })
+    mention('doc', 'person', 'Deleted', { source: 'manual_deleted' })
+    mention('doc', 'place', 'Paz', { page: 'edited' })
+    mention('doc', 'place', 'Salta', { page: 'other' })
+    mention('doc', 'place', 'Lima', { page: 'edited', source: 'manual' })
+    triple('doc', 'Ana Paz', 'visits', 'Salta')
+    triple('doc', 'Ana Paz', 'visits', 'Lima')
+    const saved = [{ id: 'a', alias: 'Paz', canonical: 'Ana Paz' }]
+    const check = () => checkTypedMerge('person', 'Ana Paz', ['Paz'])
+    expect(await check()).toBe(false)
+    expect((await loadAliasKinds(saved)).get('a')).toEqual(new Set(['person', 'place']))
+    sqlite.exec(`
+      INSERT INTO processing_asset_revisions(asset_id,source_revision,invalidated_at)
+      VALUES ('edited',1,1);
+      INSERT INTO alias_evidence_revisions
+      SELECT stream,evidence_id,change_id FROM alias_evidence_status
+      WHERE evidence_id IN (SELECT id FROM entities WHERE value='New')
+         OR evidence_id IN (SELECT id FROM triples WHERE object='Lima');
+    `)
+
+    expect(await readDistinctValues(['person'])).toEqual([
+      { value: 'Ana Paz', mentions: 1 },
+      { value: 'Luis Paz', mentions: 1 },
+      { value: 'New', mentions: 1 },
+    ])
+    expect(await readDistinctValues(['place'])).toEqual([
+      { value: 'Lima', mentions: 1 },
+      { value: 'Rosario', mentions: 1 },
+      { value: 'Salta', mentions: 1 },
+    ])
+    const repo = (state.store as { entities: EntityRepo }).entities
+    expect(await repo.listDistinctValues({ types: ['person'] })).toEqual([
+      { value: 'Ana Paz', mentions: 2 },
+      { value: 'Luis Paz', mentions: 2 },
+      { value: 'New', mentions: 1 },
+      { value: 'Old', mentions: 1 },
+    ])
+    expect(await check()).toBe(true)
+    expect((await loadAliasKinds(saved)).get('a')).toEqual(new Set(['person']))
+    expect(await loadDistinctTriples()).toEqual([
+      { subject: 'Ana Paz', predicate: 'visits', object: 'Lima' },
+    ])
+    mention('custom-only', 'custom', 'Luis Paz')
+    expect(await loadAliasMentions()).not.toContainEqual(
+      expect.objectContaining({ entityType: 'custom' })
+    )
+    alias('Paz', 'Ana Paz')
+    const standalone = await loadMatchContext()
+    const mentions = shareRead(loadAliasMentions)
+    const [context, revisions] = await Promise.all([
+      loadMatchContext({ mentions }),
+      loadAliasRevisions(mentions),
+    ])
+    expect(context).toEqual(standalone)
+    expect(revisions.classify(saved[0]!)).toBe('review')
+    expect(revisions.classify({ alias: 'Luis Paz', canonical: 'Luis' })).toBe('conflict')
+    expect(context.get('luis paz')).toMatchObject({ documents: ['keep'], places: [] })
+    expect(context.get('ana paz')).toEqual({
+      name: 'Ana Paz',
+      documents: ['doc'],
+      places: ['lima', 'salta'],
+      relations: [JSON.stringify(['subject', 'visits', 'lima'])],
+    })
   })
 
   it('only reads, with the same number of queries for one document or two hundred', async () => {
