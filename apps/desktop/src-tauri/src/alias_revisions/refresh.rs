@@ -149,12 +149,65 @@ pub(super) fn run(
 
 pub(crate) fn start(app: tauri::AppHandle, path: PathBuf) {
     std::thread::spawn(move || {
-        let Ok(db) = crate::db::open::open_archive_connection(&path) else {
-            log::warn!("Alias revision watcher unavailable");
-            return;
-        };
+        watch(
+            &path,
+            || {
+                let _ = app.emit("alias-revisions-changed", ());
+            },
+            || {
+                std::thread::sleep(Duration::from_secs(2));
+                true
+            },
+            #[cfg(feature = "local-ml")]
+            |text| ner::spacy::extract_mentions_with_spacy(&app, &path, text, &[]),
+        );
+    });
+}
+
+pub(super) fn watch(
+    path: &std::path::Path,
+    notify: impl Fn() + Sync,
+    mut wait: impl FnMut() -> bool,
+    #[cfg(feature = "local-ml")] mut extract: impl FnMut(&str) -> std::result::Result<Vec<Entity>, String>
+        + Send,
+) {
+    let Ok(db) = crate::db::open::open_archive_connection(path) else {
+        log::warn!("Alias revision watcher unavailable");
+        return;
+    };
+    std::thread::scope(|_scope| {
         #[cfg(feature = "local-ml")]
-        let (mut db, mut queue) = (db, Queue::default());
+        let wake = {
+            let (wake, ticks) = std::sync::mpsc::sync_channel(1);
+            let notify = &notify;
+            _scope.spawn(move || {
+                let Ok(mut db) = crate::db::open::open_archive_connection(path) else {
+                    log::warn!("Local Alias refresh unavailable");
+                    return;
+                };
+                let mut queue = Queue::default();
+                for token in ticks {
+                    if token == queue.cursor && queue.settling.is_empty() {
+                        continue;
+                    }
+                    let Ok(jobs) = queue.poll(&db) else {
+                        log::warn!("Alias revision scan failed");
+                        continue;
+                    };
+                    for job in jobs {
+                        match run(&mut db, &job, &mut extract) {
+                            Ok(true) => notify(),
+                            Ok(false) => (),
+                            Err(_) => {
+                                log::warn!("Local Alias refresh pending for revision {}", job.token)
+                            }
+                        }
+                    }
+                }
+            });
+            wake
+        };
+
         let mut seen = 0_i64;
         loop {
             // Lite only watches the high-water mark; it never reads source text.
@@ -166,32 +219,16 @@ pub(crate) fn start(app: tauri::AppHandle, path: PathBuf) {
             if let Ok(token) = latest {
                 if token != seen {
                     seen = token;
-                    let _ = app.emit("alias-revisions-changed", ());
+                    notify();
                 }
+                // One pending tick suffices: poll reads all changes since its cursor.
+                // Unchanged ticks let scopes settle after a quiet interval.
                 #[cfg(feature = "local-ml")]
-                if queue.cursor != seen || !queue.settling.is_empty() {
-                    match queue.poll(&db) {
-                        Ok(jobs) => {
-                            for job in jobs {
-                                match run(&mut db, &job, |text| {
-                                    ner::spacy::extract_mentions_with_spacy(&app, &path, text, &[])
-                                }) {
-                                    Ok(true) => {
-                                        let _ = app.emit("alias-revisions-changed", ());
-                                    }
-                                    Ok(false) => (),
-                                    Err(_) => log::warn!(
-                                        "Local Alias refresh pending for revision {}",
-                                        job.token
-                                    ),
-                                }
-                            }
-                        }
-                        Err(_) => log::warn!("Alias revision scan failed"),
-                    }
-                }
+                let _ = wake.try_send(token);
             }
-            std::thread::sleep(Duration::from_secs(2));
+            if !wait() {
+                break;
+            }
         }
     });
 }
