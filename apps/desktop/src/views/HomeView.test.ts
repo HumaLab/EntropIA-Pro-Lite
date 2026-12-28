@@ -22,15 +22,8 @@ import {
 } from '$lib/document-explorer'
 import { LOCAL_ML } from '$lib/capabilities'
 import HomeView from './HomeView.svelte'
-import { onSettingsTabRequest } from '$lib/settings-tab-request'
 
 /** Drains the pending Settings tab request, as a Settings view mounting would. */
-function takeSettingsTab(): string[] {
-  const tabs: string[] = []
-  onSettingsTabRequest((tab) => tabs.push(tab))()
-  return tabs
-}
-
 const EMPTY_BATCH_SUMMARY: BatchGlobalSummary = {
   init: null,
   initError: null,
@@ -1011,8 +1004,10 @@ describe('HomeView', () => {
       await fireEvent.click(await screen.findByText('4 pendientes de OCR'))
 
       expect(batchStoreRef.requestFocus).toHaveBeenCalledWith(null)
-      expect(navigationRef.openRootSection).toHaveBeenCalledWith({ name: 'settings' })
-      expect(takeSettingsTab()).toEqual(['batch'])
+      expect(navigationRef.openRootSection).toHaveBeenCalledWith({
+        name: 'laboratory',
+        tab: 'batch',
+      })
     })
 
     it('shows the corpus as an OCR/STT -> Texto -> Embeddings pipeline, each stage a ratio with a computed percentage', async () => {
@@ -1590,8 +1585,10 @@ describe('HomeView', () => {
       await fireEvent.click(await screen.findByRole('button', { name: 'Ver lote →' }))
 
       expect(batchStoreRef.requestFocus).toHaveBeenCalledWith('batch-1')
-      expect(navigationRef.openRootSection).toHaveBeenCalledWith({ name: 'settings' })
-      expect(takeSettingsTab()).toEqual(['batch'])
+      expect(navigationRef.openRootSection).toHaveBeenCalledWith({
+        name: 'laboratory',
+        tab: 'batch',
+      })
     })
   })
 

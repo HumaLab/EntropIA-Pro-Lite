@@ -506,6 +506,8 @@
           libraryRowId={(currentView as Extract<View, { name: 'bibliography-work' }>).libraryRowId}
           title={(currentView as Extract<View, { name: 'bibliography-work' }>).title}
         />
+      {:else if currentViewName === 'laboratory'}
+        <RouteView tab={(currentView as Extract<View, { name: 'laboratory' }>).tab} />
       {:else}
         <RouteView />
       {/if}

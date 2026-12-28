@@ -26,7 +26,6 @@ import { LOCAL_ML } from '$lib/capabilities'
 import { PRODUCT_NAME } from '$lib/product'
 import { listen } from '@tauri-apps/api/event'
 import { requestSettingsTab } from '$lib/settings-tab-request'
-import { batchStore } from '$lib/batch-processing'
 import { webPeek } from '$lib/web-peek'
 import { get } from 'svelte/store'
 
@@ -111,17 +110,7 @@ vi.mock('$lib/reranker', () => ({
   rerankerDownloadModel: rerankerDownloadModelMock,
 }))
 
-const { aliasesListMock } = vi.hoisted(() => ({ aliasesListMock: vi.fn() }))
-
-vi.mock('$lib/db', () => ({
-  getStore: () => ({
-    entityAliases: {
-      list: aliasesListMock,
-      upsert: vi.fn(),
-      delete: vi.fn(),
-    },
-  }),
-}))
+vi.mock('$lib/db', () => ({ getStore: () => ({}) }))
 
 /**
  * The catalog the model pickers read in these tests: the product defaults,
@@ -225,7 +214,6 @@ describe('SettingsView', () => {
     embeddingDownloadModelMock.mockReset().mockResolvedValue('started')
     rerankerOpenModelsDirMock.mockReset().mockResolvedValue(undefined)
     rerankerDownloadModelMock.mockReset().mockResolvedValue('started')
-    aliasesListMock.mockReset().mockResolvedValue([])
     rerankerLocalModelInfoMock.mockReset().mockResolvedValue({
       available: false,
       canAutoDownload: true,
@@ -379,23 +367,11 @@ describe('SettingsView', () => {
     )
   })
 
-  // One click on the batch shortcut used to pin Settings to Lotes: every later
-  // plain visit reopened it, because the batch focus was never consumed.
-  it('opens Lotes once after a batch shortcut, then the default tab again', async () => {
-    requestSettingsTab('batch')
-    batchStore.requestFocus('batch-1')
-    const first = render(SettingsView)
-    expect(await screen.findByRole('tab', { name: 'Lotes' })).toHaveAttribute(
-      'aria-selected',
-      'true'
-    )
-    first.unmount()
-
+  it('leaves Lotes and Alias to Laboratorio', async () => {
     render(SettingsView)
-    expect(await screen.findByRole('tab', { name: DEFAULT_TAB })).toHaveAttribute(
-      'aria-selected',
-      'true'
-    )
+    expect(await screen.findByRole('tab', { name: 'APIs remotas' })).toBeInTheDocument()
+    expect(screen.queryByRole('tab', { name: 'Lotes' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('tab', { name: 'Alias' })).not.toBeInTheDocument()
   })
 
   it('lists Apariencia last, after Logs, without changing the default tab', async () => {
@@ -421,18 +397,6 @@ describe('SettingsView', () => {
     expect(screen.getByTestId('appearance-zoom-level')).toBeInTheDocument()
     // A dropdown like the others: the cards only appear once it is opened.
     expect(screen.getByRole('button', { name: 'Tipografía Académica' })).toBeInTheDocument()
-  })
-
-  it('opens the Aliases tab listing every entity alias', async () => {
-    render(SettingsView)
-
-    await fireEvent.click(screen.getByRole('tab', { name: 'Alias' }))
-
-    expect(screen.getByRole('tab', { name: 'Alias' })).toHaveAttribute('aria-selected', 'true')
-    expect(screen.getByRole('heading', { name: 'Alias de entidades' })).toBeInTheDocument()
-    // The tab loads the list itself; an empty archive explains itself.
-    expect(await screen.findByText(/Todavía no hay alias/)).toBeInTheDocument()
-    expect(aliasesListMock).toHaveBeenCalled()
   })
 
   it('opens the Mantenimiento tab, in Pro and in Lite, on the image versions review', async () => {

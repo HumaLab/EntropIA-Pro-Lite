@@ -5,7 +5,7 @@
  * request is consumed by the first Settings view that takes it: a later plain
  * visit to Settings opens its default tab again.
  */
-export type RequestableSettingsTab = 'api' | 'sync' | 'batch' | 'dependencias' | 'prompts'
+export type RequestableSettingsTab = 'api' | 'sync' | 'dependencias' | 'prompts'
 
 /** Optional section anchor inside the tab (e.g. the writing-agent prompts). */
 export type RequestableSettingsSection = string

@@ -170,7 +170,7 @@ Fuente: Capítulo 19. ¿Qué hago si…? › Capítulo 19. ¿Qué hago si…?
 Variantes: lote pausado; reanudar lote; lote detenido
 Fuente: Capítulo 14. Procesamiento por lotes › Capítulo 14. Procesamiento por lotes
 
-1. Abrí **Configuración → Lotes** y entrá en **Lotes activos y recuperados → Ver detalle**.
+1. Abrí **Laboratorio → Lotes** y entrá en **Lotes activos y recuperados → Ver detalle**.
 2. Revisá pendientes, interrumpidos y fallidos antes de continuar.
 3. Usá **Reanudar** cuando el estado lo permite; al reabrir la app, el aviso de recuperación permite **Mantener pausados** o **Reanudar**.
 

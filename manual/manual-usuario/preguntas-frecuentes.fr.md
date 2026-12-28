@@ -170,7 +170,7 @@ Source: Capítulo 19. ¿Qué hago si…? › Capítulo 19. ¿Qué hago si…?
 Variantes: lot en pause; reprendre un lot; lot arrêté; relancer un lot
 Source: Capítulo 14. Procesamiento por lotes › Capítulo 14. Procesamiento por lotes
 
-1. Ouvrez **Paramètres → Lots** et entrez dans **Lots actifs et récupérés → Voir le détail**.
+1. Ouvrez **Laboratoire → Lots** et entrez dans **Lots actifs et récupérés → Voir le détail**.
 2. Vérifiez les éléments en attente, interrompus et en échec avant de continuer.
 3. Utilisez **Reprendre** quand l’état le permet ; à la réouverture de l’application, l’avis de récupération propose **Laisser en pause** ou **Reprendre**.
 

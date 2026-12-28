@@ -1,7 +1,16 @@
-import { describe, expect, it } from 'vitest'
-import { execFileSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
-import { dirname, resolve } from 'node:path'
+import { afterEach, describe, expect, it } from 'vitest'
+import { execFileSync, spawnSync } from 'node:child_process'
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const here = dirname(fileURLToPath(import.meta.url))
@@ -54,5 +63,79 @@ describe('mapa de pantallas (S11, D8)', () => {
       const title = section.split('\n', 1)[0]
       expect(section.length, `### ${title}`).toBeLessThan(3072)
     }
+  })
+})
+
+describe('pestañas por vista', () => {
+  const repoRoot = resolve(desktopRoot, '../..')
+  const settingsKeys = [
+    'remoteApisTab',
+    'localModelsTab',
+    'promptsTab',
+    'modelParamsTab',
+    'ragParamsTab',
+    'agentParamsTab',
+    'syncTab',
+    'assistantsTab',
+    'helpTab',
+    'logsTab',
+  ]
+  const roots: string[] = []
+
+  afterEach(() => {
+    for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true })
+  })
+
+  const tabMarkup = (keys: string[]): string =>
+    keys.map((key) => `<Tab>{t('settings.${key}')}</Tab>`).join('\n')
+
+  /** Raíz temporal: cadenas y vistas reales, con el marcado de pestañas dado. */
+  const makeRoot = (laboratoryKeys: string[]): string => {
+    const root = mkdtempSync(join(tmpdir(), 'entropia-screen-map-'))
+    roots.push(root)
+    for (const dir of ['apps/desktop/src/lib', 'apps/desktop/src/views', 'manual/manual-usuario']) {
+      mkdirSync(join(root, dir), { recursive: true })
+    }
+    for (const file of ['i18n.ts', 'navigation.ts']) {
+      cpSync(join(repoRoot, 'apps/desktop/src/lib', file), join(root, 'apps/desktop/src/lib', file))
+    }
+    const views = join(root, 'apps/desktop/src/views')
+    writeFileSync(join(views, 'SettingsView.svelte'), tabMarkup(settingsKeys))
+    writeFileSync(join(views, 'LaboratoryView.svelte'), tabMarkup(laboratoryKeys))
+    return root
+  }
+
+  const run = (root: string, ...args: string[]) =>
+    spawnSync(process.execPath, [script, ...args, '--root', root], { encoding: 'utf-8' })
+
+  const section = (map: string, title: string): string[] => {
+    const found = map.split(/^#{2,3} /m).find((part) => part.startsWith(`${title}\n`))
+    return (found ?? '').split('\n').filter((line) => line.startsWith('- '))
+  }
+
+  it('lista Lotes y Alias, en ese orden, en Laboratorio y no en Configuración', () => {
+    const root = makeRoot(['batchTab', 'aliasesTab'])
+    const generated = run(root)
+    expect(generated.stderr).toBe('')
+    expect(generated.status).toBe(0)
+
+    const map = readFileSync(join(root, 'manual/manual-usuario/mapa-de-pantallas.md'), 'utf-8')
+    expect(section(map, 'Pestañas de Laboratorio')).toEqual([
+      '- «Lotes» `settings.batchTab`',
+      '- «Alias» `settings.aliasesTab`',
+    ])
+    const settings = section(map, 'Pestañas de Configuración')
+    expect(settings).toHaveLength(settingsKeys.length)
+    expect(settings.join('\n')).not.toMatch(/batchTab|aliasesTab/)
+    expect(map).toContain('`apps/desktop/src/views/LaboratoryView.svelte`')
+    expect(run(root, '--check').status).toBe(0)
+  })
+
+  it('falla sin escribir el mapa si Laboratorio no declara pestañas', () => {
+    const root = makeRoot([])
+    const generated = run(root)
+    expect(generated.status).toBe(1)
+    expect(generated.stderr).toContain('LaboratoryView.svelte: solo 0 pestañas')
+    expect(existsSync(join(root, 'manual/manual-usuario/mapa-de-pantallas.md'))).toBe(false)
   })
 })

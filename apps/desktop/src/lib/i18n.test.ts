@@ -839,3 +839,48 @@ describe('i18n — help history copy (S19)', () => {
     expect(t('help.cancel')).toBe('Cancel')
   })
 })
+
+describe('i18n — laboratory copy', () => {
+  it.each([
+    ['es', 'Laboratorio', 'Secciones de Laboratorio', 'Lotes', 'Alias'],
+    ['en', 'Laboratory', 'Laboratory sections', 'Batches', 'Aliases'],
+    ['pt', 'Laboratório', 'Seções do Laboratório', 'Lotes', 'Aliases'],
+    ['fr', 'Laboratoire', 'Sections du Laboratoire', 'Lots', 'Alias'],
+  ] as const)(
+    'names the section, its tabs and where batches live in %s',
+    async (language, name, tabs, batches, aliases) => {
+      const { locale, t } = await import('./i18n')
+      locale.set(language)
+
+      expect(t('nav.laboratory')).toBe(name)
+      expect(t('laboratory.title')).toBe(name)
+      expect(t('laboratory.tabsAria')).toBe(tabs)
+      expect(t('settings.batchTab')).toBe(batches)
+      expect(t('settings.aliasesTab')).toBe(aliases)
+
+      // Batches left Settings: both hints must send people to the new section.
+      const settings = t('settings.title')
+      const doneBatch = t('bibliography.reprocess.doneBatch', { tab: batches })
+      expect(doneBatch).toContain(batches)
+      expect(doneBatch).toContain(name)
+      expect(doneBatch).not.toContain(settings)
+      expect(t('collectionAnalysis.graphEmpty')).toContain(`${name} → ${batches}`)
+      expect(t('collectionAnalysis.graphEmpty')).not.toContain(settings)
+    }
+  )
+
+  it('describes the section in every language, without falling back to English', async () => {
+    const { locale, t } = await import('./i18n')
+    const subtitles = (['es', 'en', 'pt', 'fr'] as const).map((language) => {
+      locale.set(language)
+      return t('laboratory.subtitle')
+    })
+
+    expect(subtitles).toEqual([
+      'Procesá documentos por lotes y unificá los nombres de una misma entidad.',
+      'Process documents in batches and unify the names of the same entity.',
+      'Processe documentos em lotes e unifique os nomes de uma mesma entidade.',
+      'Traitez des documents par lots et unifiez les noms d’une même entité.',
+    ])
+  })
+})

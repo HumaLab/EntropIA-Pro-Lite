@@ -279,6 +279,7 @@ const es = {
   'nav.dbBrowser': 'Base de datos',
   'nav.ragChat': 'Chat',
   'nav.research': 'Investigación',
+  'nav.laboratory': 'Laboratorio',
   'nav.biblioteca': 'Biblioteca',
   'nav.settings': 'Configuración',
   'app.startupTitle': 'Preparando tu espacio de trabajo',
@@ -310,6 +311,8 @@ const es = {
   'topbar.ragChatAria': 'Abrir chat de investigación',
   'topbar.researchTitle': 'Agente de investigación',
   'topbar.researchAria': 'Abrir agente de investigación',
+  'topbar.laboratoryTitle': 'Laboratorio',
+  'topbar.laboratoryAria': 'Abrir Laboratorio',
   'topbar.themeDim': 'Usar tema menos oscuro',
   'topbar.themeDark': 'Usar tema oscuro',
   'topbar.settingsTitle': 'Configuración',
@@ -521,6 +524,9 @@ const es = {
   'settings.helpTab': 'Ayuda',
   'settings.batchTab': 'Lotes',
   'settings.aliasesTab': 'Alias',
+  'laboratory.title': 'Laboratorio',
+  'laboratory.subtitle': 'Procesá documentos por lotes y unificá los nombres de una misma entidad.',
+  'laboratory.tabsAria': 'Secciones de Laboratorio',
   'settings.appearanceTab': 'Apariencia',
   'settings.backupTab': 'Copias',
   'settings.backup.hint':
@@ -894,7 +900,7 @@ const es = {
   'bibliography.reprocess.doneBusy': 'En proceso, no encolados: {busy} adjuntos.',
   'bibliography.reprocess.doneNotQueued': 'No encolados: {notQueued} adjuntos.',
   'bibliography.reprocess.doneBatch':
-    'El avance, la pausa y la cancelación están en la pestaña «{tab}» de Configuración.',
+    'El avance, la pausa y la cancelación están en la pestaña «{tab}» de Laboratorio.',
   'bibliography.reprocess.error': 'No se pudo completar la operación: {reason}',
   'bibliographyWork.tabs': 'Secciones de la obra',
   'bibliographyWork.tabOriginal': 'Original',
@@ -3156,7 +3162,7 @@ const es = {
   'collectionAnalysis.graphLoading': 'Armando el grafo…',
   'collectionAnalysis.graphError': 'No se pudo armar el grafo de relaciones.',
   'collectionAnalysis.graphEmpty':
-    'Todavía no hay relaciones. Se extraen en Configuración → Lotes, con el paso de relaciones.',
+    'Todavía no hay relaciones. Se extraen en Laboratorio → Lotes, con el paso de relaciones.',
   'collectionAnalysis.graphSummary':
     '{nodes} nombres y {links} relaciones. Arrastrá para girar, rueda para acercar; pasá el mouse por un punto o una línea para leerla; tocá un punto o una línea para ver dónde aparece en el texto.',
   'collectionAnalysis.graphHiddenByCaps':
@@ -4973,6 +4979,7 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'nav.dbBrowser': 'Database',
   'nav.ragChat': 'Chat',
   'nav.research': 'Research',
+  'nav.laboratory': 'Laboratory',
   'nav.biblioteca': 'Library',
   'topbar.writingTitle': 'Writing',
   'topbar.writingAria': 'Open Writing',
@@ -5596,6 +5603,8 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'nav.settings': 'Settings',
   'topbar.researchTitle': 'Research agent',
   'topbar.researchAria': 'Open research agent',
+  'topbar.laboratoryTitle': 'Laboratory',
+  'topbar.laboratoryAria': 'Open Laboratory',
   'app.startupTitle': 'Preparing your workspace',
   'app.initializing': 'Initializing...',
   'app.initError': 'Failed to initialize database',
@@ -5829,6 +5838,9 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'settings.helpTab': 'Help',
   'settings.batchTab': 'Batches',
   'settings.aliasesTab': 'Aliases',
+  'laboratory.title': 'Laboratory',
+  'laboratory.subtitle': 'Process documents in batches and unify the names of the same entity.',
+  'laboratory.tabsAria': 'Laboratory sections',
   'settings.appearanceTab': 'Appearance',
   'settings.backupTab': 'Backups',
   'settings.backup.hint':
@@ -6205,7 +6217,7 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'bibliography.reprocess.doneBusy': 'Busy, not queued: {busy} attachments.',
   'bibliography.reprocess.doneNotQueued': 'Not queued: {notQueued} attachments.',
   'bibliography.reprocess.doneBatch':
-    'Progress, pause and cancellation live in the "{tab}" tab in Settings.',
+    'Progress, pause and cancellation live in the "{tab}" tab in Laboratory.',
   'bibliography.reprocess.error': 'The operation could not be completed: {reason}',
   'bibliographyWork.tabs': 'Work sections',
   'bibliographyWork.tabOriginal': 'Original',
@@ -7825,7 +7837,7 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'collectionAnalysis.graphLoading': 'Building the graph…',
   'collectionAnalysis.graphError': 'The relation graph could not be built.',
   'collectionAnalysis.graphEmpty':
-    'No relations yet. They are extracted in Settings → Batch, with the relations step.',
+    'No relations yet. They are extracted in Laboratory → Batches, with the relations step.',
   'collectionAnalysis.graphSummary':
     '{nodes} names and {links} relations. Drag to rotate, scroll to zoom; hover a point or a line to read it; click a point or a line to see where it appears in the text.',
   'collectionAnalysis.graphHiddenByCaps':

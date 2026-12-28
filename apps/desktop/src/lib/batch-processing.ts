@@ -568,7 +568,7 @@ class BatchStore {
 
   /**
    * Asks the batch tab to open a batch once navigation lands there. The tab
-   * itself is requested separately (`requestSettingsTab('batch')`).
+   * itself is selected by the Laboratory route.
    */
   requestFocus(batchId: string | null): void {
     this._focus = { batchId, nonce: this._focus.nonce + 1 }

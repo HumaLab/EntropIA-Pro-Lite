@@ -90,6 +90,7 @@ export const fr: PartialDictionary = {
   'nav.dbBrowser': 'Base de données',
   'nav.ragChat': 'Chat',
   'nav.research': 'Enquête',
+  'nav.laboratory': 'Laboratoire',
   'nav.biblioteca': 'Bibliothèque',
   'topbar.writingTitle': 'Écriture',
   'writing.title': 'Écriture',
@@ -103,6 +104,8 @@ export const fr: PartialDictionary = {
   'nav.settings': 'Paramètres',
   'topbar.researchTitle': 'Agent d’enquête',
   'topbar.researchAria': 'Ouvrir l’agent d’enquête',
+  'topbar.laboratoryTitle': 'Laboratoire',
+  'topbar.laboratoryAria': 'Ouvrir le Laboratoire',
   'app.startupTitle': 'Préparation de votre espace de travail',
   'app.initializing': 'Initialisation...',
   'app.initError': 'Impossible d’initialiser la base de données',
@@ -254,6 +257,9 @@ export const fr: PartialDictionary = {
   'settings.helpTab': 'Aide',
   'settings.batchTab': 'Lots',
   'settings.aliasesTab': 'Alias',
+  'laboratory.title': 'Laboratoire',
+  'laboratory.subtitle': 'Traitez des documents par lots et unifiez les noms d’une même entité.',
+  'laboratory.tabsAria': 'Sections du Laboratoire',
   'settings.appearanceTab': 'Apparence',
   'settings.backupTab': 'Sauvegardes',
   'settings.maintenanceTab': 'Maintenance',
@@ -2596,7 +2602,7 @@ export const fr: PartialDictionary = {
   'bibliography.reprocess.doneBusy': 'Occupées, non mises en file : {busy} pièces jointes.',
   'bibliography.reprocess.doneNotQueued': 'Non mises en file : {notQueued} pièces jointes.',
   'bibliography.reprocess.doneBatch':
-    'La progression, la pause et l’annulation se trouvent dans l’onglet « {tab} » des Paramètres.',
+    'La progression, la pause et l’annulation se trouvent dans l’onglet « {tab} » du Laboratoire.',
   'bibliography.reprocess.error': 'L’opération n’a pas pu aboutir : {reason}',
   'bibliographyWork.tabs': 'Sections de l’œuvre',
   'bibliographyWork.tabOriginal': 'Original',
@@ -3699,7 +3705,7 @@ export const fr: PartialDictionary = {
   'collectionAnalysis.graphLoading': 'Construction du graphe…',
   'collectionAnalysis.graphError': 'Impossible de construire le graphe des relations.',
   'collectionAnalysis.graphEmpty':
-    'Aucune relation pour l’instant. Elles sont extraites dans Paramètres → Lot, avec l’étape des relations.',
+    'Aucune relation pour l’instant. Elles sont extraites dans Laboratoire → Lots, avec l’étape des relations.',
   'collectionAnalysis.graphSummary':
     '{nodes} noms et {links} relations. Faites glisser pour pivoter, faites défiler pour zoomer ; survolez un point ou une ligne pour le lire ; cliquez sur un point ou une ligne pour voir où il apparaît dans le texte.',
   'collectionAnalysis.graphHiddenByCaps':

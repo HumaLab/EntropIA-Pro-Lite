@@ -170,7 +170,7 @@ Fonte: Capítulo 19. ¿Qué hago si…? › Capítulo 19. ¿Qué hago si…?
 Variantes: lote pausado; retomar lote; lote parado; continuar lote
 Fonte: Capítulo 14. Procesamiento por lotes › Capítulo 14. Procesamiento por lotes
 
-1. Abra **Configurações → Lotes** e entre em **Lotes ativos e recuperados → Ver detalhe**.
+1. Abra **Laboratório → Lotes** e entre em **Lotes ativos e recuperados → Ver detalhe**.
 2. Verifique os pendentes, interrompidos e com falha antes de continuar.
 3. Use **Retomar** quando o estado permitir; ao reabrir o aplicativo, o aviso de recuperação permite **Manter pausado** ou **Retomar**.
 

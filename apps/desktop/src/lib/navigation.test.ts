@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import { NavigationStore, rightPanelOnArrival, type View } from './navigation'
-import { locale } from './i18n'
+import { locale, t } from './i18n'
 
 describe('NavigationStore', () => {
   let nav: NavigationStore
@@ -992,6 +992,66 @@ describe('NavigationStore — Biblioteca', () => {
     expect(nav.canGoBack).toBe(true)
     nav.back()
     expect(nav.current).toEqual({ name: 'home' })
+  })
+})
+
+describe('NavigationStore — Laboratorio', () => {
+  it('opens as its own breadcrumb root, whatever its tab', () => {
+    locale.set('es')
+    const nav = new NavigationStore()
+
+    nav.openRootSection({ name: 'laboratory' })
+    expect(nav.breadcrumb).toEqual([t('nav.laboratory')])
+
+    nav.replace({ name: 'laboratory', tab: 'aliases' })
+    expect(nav.breadcrumb).toEqual([t('nav.laboratory')])
+    nav.back()
+    expect(nav.current).toEqual({ name: 'home' })
+  })
+
+  it('treats no tab and Lotes as the same screen', () => {
+    const nav = new NavigationStore()
+    nav.navigate({ name: 'laboratory' })
+    nav.navigate({ name: 'laboratory', tab: 'batch' })
+    nav.back()
+    expect(nav.current).toEqual({ name: 'home' })
+  })
+
+  it('keeps Alias and Lotes as two stops for Back', () => {
+    const nav = new NavigationStore()
+    nav.navigate({ name: 'laboratory', tab: 'aliases' })
+    nav.navigate({ name: 'laboratory', tab: 'batch' })
+    nav.back()
+    expect(nav.current).toEqual({ name: 'laboratory', tab: 'aliases' })
+  })
+
+  it('leaves no duplicate stop when a tab click lands on the tab below it', () => {
+    const nav = new NavigationStore()
+    nav.navigate({ name: 'laboratory' })
+    nav.navigate({ name: 'laboratory', tab: 'aliases' })
+    nav.replace({ name: 'laboratory', tab: 'batch' })
+    expect(nav.current).toEqual({ name: 'laboratory', tab: 'batch' })
+    nav.back()
+    expect(nav.current).toEqual({ name: 'home' })
+  })
+
+  it('leaves no duplicate stop in the reverse case, from Lotes over Alias', () => {
+    const nav = new NavigationStore()
+    nav.navigate({ name: 'laboratory', tab: 'aliases' })
+    nav.navigate({ name: 'laboratory', tab: 'batch' })
+    nav.replace({ name: 'laboratory', tab: 'aliases' })
+    expect(nav.current).toEqual({ name: 'laboratory', tab: 'aliases' })
+    nav.back()
+    expect(nav.current).toEqual({ name: 'home' })
+  })
+
+  it('still keeps the entry below when another view is replaced by its equal', () => {
+    const nav = new NavigationStore()
+    nav.navigate({ name: 'research' })
+    nav.navigate({ name: 'settings' })
+    nav.replace({ name: 'research' })
+    nav.back()
+    expect(nav.current).toEqual({ name: 'research' })
   })
 })
 

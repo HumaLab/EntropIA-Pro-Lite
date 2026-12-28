@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/svelte'
+import { fireEvent, render, screen } from '@testing-library/svelte'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import BatchStatusIndicator from './BatchStatusIndicator.svelte'
 import { locale } from '$lib/i18n'
@@ -67,7 +67,6 @@ const {
   setActiveBatches,
   setBibliographyProgress,
   navigateActiveMock,
-  requestSettingsTabMock,
 } = vi.hoisted(() => {
   type BatchSummaryLike = {
     id: string
@@ -94,7 +93,6 @@ const {
   const zoteroSubscribers = new Set<(snapshot: unknown) => void>()
   return {
     navigateActiveMock: vi.fn(),
-    requestSettingsTabMock: vi.fn(),
     setActiveBatches(next: BatchSummaryLike[]) {
       active = next
       batchSubscribers.forEach((run) => run(batchSummary()))
@@ -136,10 +134,6 @@ vi.mock('$lib/writing-zotero', async (importOriginal) => ({
 
 vi.mock('$lib/workspace', () => ({
   workspace: { navigateActive: navigateActiveMock },
-}))
-
-vi.mock('$lib/settings-tab-request', () => ({
-  requestSettingsTab: requestSettingsTabMock,
 }))
 
 const ACTIVE_BATCH = {
@@ -609,6 +603,19 @@ describe('BatchStatusIndicator', () => {
       screen.getByText('Bibliografía: fichas 120/450 · pasajes 30/400 · 70 en espera')
     ).toBeInTheDocument()
     expect(screen.getByRole('button').className).toContain('batch-indicator--running')
+  })
+
+  it('opens Lotes in Laboratorio on the active batch when clicked', async () => {
+    setActiveBatches([ACTIVE_BATCH])
+    render(BatchStatusIndicator)
+
+    await fireEvent.click(screen.getByRole('button'))
+
+    expect(batchStoreMock.requestFocus).toHaveBeenCalledExactlyOnceWith('batch-1')
+    expect(navigateActiveMock).toHaveBeenCalledExactlyOnceWith({
+      name: 'laboratory',
+      tab: 'batch',
+    })
   })
 
   it('looks again when the queue announces work while the backlog is parked', () => {

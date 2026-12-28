@@ -170,7 +170,7 @@ Source: Capítulo 19. ¿Qué hago si…? › Capítulo 19. ¿Qué hago si…?
 Variants: paused batch; resume a batch; batch stopped; continue a batch
 Source: Capítulo 14. Procesamiento por lotes › Capítulo 14. Procesamiento por lotes
 
-1. Open **Settings → Batches** and go to **Active and recovered batches → View detail**.
+1. Open **Laboratory → Batches** and go to **Active and recovered batches → View detail**.
 2. Review pending, interrupted and failed items before continuing.
 3. Use **Resume** when the status allows it; when you reopen the app, the recovery notice offers **Keep paused** or **Resume**.
 

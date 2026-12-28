@@ -37,6 +37,7 @@ describe('help-ui-open', () => {
     })
 
     expect(toNavigationView({ view: 'research' })).toEqual({ name: 'research' })
+    expect(toNavigationView({ view: 'laboratory' })).toEqual({ name: 'laboratory' })
     expect(toNavigationView({ view: 'unknown-view' })).toBeNull()
     expect(toNavigationView({ view: 'item', collectionId: 'col_1' })).toBeNull()
   })

@@ -26,6 +26,7 @@ pub(crate) const ALLOWED_ROOT_VIEWS: &[&str] = &[
     "collections",
     "rag-chat",
     "research",
+    "laboratory",
     "writing",
     "biblioteca",
     "db-browser",
@@ -385,10 +386,18 @@ mod tests {
             call(&handler, &json!({ "view": "secret-admin" })),
             ToolOutcome::Failed { .. }
         ));
+        match call(&handler, &json!({ "view": "laboratory" })) {
+            ToolOutcome::Ok { content } => assert_eq!(
+                content,
+                "Abrí la vista «laboratory»; la persona ya la ve en pantalla."
+            ),
+            other => panic!("expected Ok, got {other:?}"),
+        }
         let sent = seen.lock().unwrap();
-        assert_eq!(sent.len(), 2);
+        assert_eq!(sent.len(), 3);
         assert_eq!(sent[0].view, "collection");
         assert_eq!(sent[0].collection_name.as_deref(), Some("Alfa"));
         assert_eq!(sent[1].view, "research");
+        assert_eq!(sent[2].view, "laboratory");
     }
 }

@@ -167,6 +167,25 @@ describe('WorkPane', () => {
     ])
   })
 
+  it('hands Laboratorio the tab of its route, and none when the route has none', async () => {
+    routeOverride.current = (name) =>
+      name === 'laboratory' ? Promise.resolve({ default: ItemRouteProbe }) : undefined
+    const nav = workspace.activeNavigation
+    nav.navigate({ name: 'laboratory', tab: 'aliases' })
+    render(WorkPane, { paneId: workspace.activeTabId })
+    await waitFor(() => expect(screen.getByTestId('item-route-probe')).toBeInTheDocument())
+
+    nav.navigate({ name: 'home' })
+    await waitFor(() => expect(screen.queryByTestId('item-route-probe')).toBeNull())
+    nav.navigate({ name: 'laboratory' })
+    await waitFor(() => expect(screen.getByTestId('item-route-probe')).toBeInTheDocument())
+
+    expect(routeProbeLog.map((entry) => entry.props)).toEqual([
+      { tab: 'aliases' },
+      { tab: undefined },
+    ])
+  })
+
   it('mounts Writing once when returning to it through Home', async () => {
     routeOverride.current = (name) =>
       name === 'writing' ? Promise.resolve({ default: ItemRouteProbe }) : undefined

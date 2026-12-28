@@ -4,6 +4,7 @@ import { createRouteLoader, loadRouteView } from './route-loader'
 // The mapping is what is under test, not the views: compiling them cold took
 // past the 5 s timeout under the full parallel suite.
 vi.mock('../views/BibliotecaView.svelte', () => ({ default: 'biblioteca-view' }))
+vi.mock('../views/LaboratoryView.svelte', () => ({ default: 'laboratory-view' }))
 vi.mock('../views/BibliographyWorkView.svelte', () => ({ default: 'bibliography-work-view' }))
 
 describe('createRouteLoader', () => {
@@ -40,5 +41,11 @@ describe('loadRouteView — Biblioteca routes', () => {
 
     expect(biblioteca.default).toBe('biblioteca-view')
     expect(work.default).toBe('bibliography-work-view')
+  })
+})
+
+describe('loadRouteView — Laboratorio', () => {
+  it('loads the Laboratorio view under its route name', async () => {
+    expect((await loadRouteView('laboratory')).default).toBe('laboratory-view')
   })
 })

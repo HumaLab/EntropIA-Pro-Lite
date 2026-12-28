@@ -18,6 +18,7 @@ const ROOT_VIEWS = new Set<View['name']>([
   'collections',
   'rag-chat',
   'research',
+  'laboratory',
   'writing',
   'biblioteca',
   'db-browser',
