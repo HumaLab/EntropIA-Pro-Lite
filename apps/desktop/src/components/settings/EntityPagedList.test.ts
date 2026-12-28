@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/svelte'
 import { createRawSnippet } from 'svelte'
 import { toStore } from 'svelte/store'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { locale } from '$lib/i18n'
 import EntityPagedList from './EntityPagedList.svelte'
 
@@ -83,6 +83,28 @@ describe('EntityPagedList', () => {
     expect(shown()).toEqual(['José PÉREZ'])
     await search('')
     expect(shown()[0]).toBe('Row 1')
+  })
+
+  it('reads search text once per list, only when searching, and replaces it on reload', async () => {
+    const text = vi.fn((row: Row) => row.name)
+    const { rerender } = render(EntityPagedList<Row>, {
+      kind: 'aliases',
+      items: [{ name: 'José PÉREZ', marked: false }],
+      text,
+      flagged: (row: Row) => row.marked,
+      children,
+    })
+    expect(text).not.toHaveBeenCalled()
+    await search(' jose ')
+    await search('  JOSÉ pe  ')
+    expect(shown()).toEqual(['José PÉREZ'])
+    await search('jose ez')
+    expect(shown()).toEqual([])
+    expect(text).toHaveBeenCalledTimes(1)
+
+    await rerender({ items: [{ name: 'José Ezequiel', marked: false }] })
+    expect(shown()).toEqual(['José Ezequiel'])
+    expect(text).toHaveBeenCalledTimes(2)
   })
 
   it('filters by the mark, from the first page, together with the search', async () => {
