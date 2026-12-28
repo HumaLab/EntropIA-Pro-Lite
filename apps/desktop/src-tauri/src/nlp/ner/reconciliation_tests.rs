@@ -60,7 +60,7 @@ fn direct_item_replaces_only_aggregate_automatic_rows() {
 }
 
 #[test]
-fn direct_item_rejects_page_reordering_without_a_revision_change() {
+fn direct_item_rejects_stale_input_after_page_reordering() {
     let db = archive();
     db.execute_batch(
         "INSERT INTO entities(id,item_id,asset_id,entity_type,value,source)
@@ -75,7 +75,7 @@ fn direct_item_rejects_page_reordering_without_a_revision_change() {
     db.execute_batch("UPDATE assets SET sort_index=5 WHERE id='a'")
         .unwrap();
     let reordered = prepare_ner_candidates(&db, "i", None).unwrap();
-    assert_eq!(input.change_id, reordered.change_id);
+    assert!(reordered.change_id > input.change_id);
     assert_eq!(input.text, "old other");
     assert_eq!(reordered.text, "other old");
     assert!(persist_entities(&db, "i", None, &input, &rows).is_err());

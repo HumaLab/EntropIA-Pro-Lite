@@ -38,6 +38,45 @@ fn token(db: &Connection, asset: Option<&str>) -> Result<i64> {
 }
 
 #[test]
+fn keep_reorder_invalidates_only_completed_item_evidence() -> Result<()> {
+    let mut db = Connection::open_in_memory()?;
+    seed(&mut db)?;
+    db.execute_batch(
+        "INSERT INTO extractions(id,asset_id,text_content,method,created_at)
+         VALUES ('y','b','second','ocr',2);",
+    )?;
+    install(&mut db)?;
+    for scope in [None, Some("a"), Some("b")] {
+        for stream in [Stream::Entities, Stream::Triples] {
+            assert!(publish(&mut db, "i", scope, 0, stream, |_| Ok(()))?);
+        }
+    }
+    db.execute_batch("UPDATE assets SET sort_index=sort_index WHERE id='a'")?;
+    assert_eq!(token(&db, None)?, 0);
+    db.execute_batch("UPDATE assets SET sort_index=2 WHERE id='a'")?;
+    assert!(token(&db, None)? > 0);
+    assert_eq!(ids(&db, "stale")?, "i,ti");
+    assert_eq!(ids(&db, "current")?, "a,b,ta,tb");
+    Ok(())
+}
+
+#[test]
+fn moving_a_page_invalidates_both_completed_items() -> Result<()> {
+    let mut db = Connection::open_in_memory()?;
+    seed(&mut db)?;
+    install(&mut db)?;
+    for item in ["i", "j"] {
+        assert!(publish(&mut db, item, None, 0, Stream::Entities, |_| Ok(
+            ()
+        ))?);
+    }
+    db.execute_batch("UPDATE assets SET item_id='j', path='moved', sort_index=1 WHERE id='a'")?;
+    assert_eq!(ids(&db, "stale")?, "a,i,j,ta,ti");
+    assert_eq!(current_revision(&db, "j", Some("a"))?, 0);
+    Ok(())
+}
+
+#[test]
 fn legacy_survives_install_and_rollback_but_not_a_committed_edit() -> Result<()> {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("archive.sqlite");
