@@ -68,6 +68,7 @@ fn watcher_notifies_second_edit_while_inference_is_held() -> Result<()> {
                     Err(RecvTimeoutError::Timeout)
                 )
             },
+            crate::db::open::open_archive_connection,
             move |text| {
                 inputs.send(text.to_owned()).unwrap();
                 if text == "edit" {
@@ -99,6 +100,63 @@ fn watcher_notifies_second_edit_while_inference_is_held() -> Result<()> {
     second.expect("second edit must notify before inference is released");
     assert_eq!(before_release, "M,N,old,other");
     assert!(input.try_recv().is_err());
+    Ok(())
+}
+
+#[cfg(feature = "local-ml")]
+#[test]
+fn watcher_retries_worker_open_on_ticks_and_settles_latest_edit() -> Result<()> {
+    use std::sync::mpsc::channel;
+    use std::time::Duration;
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("test.sqlite");
+    let db = seed(crate::db::open::open_archive_connection(&path).unwrap())?;
+    let (events, event) = channel();
+    let (opens, opened) = channel();
+    let timeout = Duration::from_secs(5);
+    let mut tick = 0;
+    let mut attempts = 0;
+    let mut inputs = Vec::new();
+    watch(
+        &path,
+        || events.send(()).unwrap(),
+        || {
+            tick += 1;
+            if tick <= 2 {
+                event.recv_timeout(timeout).expect("edit notification");
+            }
+            if tick <= 3 {
+                assert_eq!(opened.recv_timeout(timeout).expect("worker open"), tick);
+                assert_eq!(values(&db).unwrap(), "M,N,old,other");
+                if tick == 1 {
+                    db.execute_batch("UPDATE extractions SET text_content='Roma' WHERE id='x'")
+                        .unwrap();
+                }
+                return true;
+            }
+            event
+                .recv_timeout(timeout)
+                .expect("postcommit notification");
+            false
+        },
+        |path| {
+            attempts += 1;
+            opens.send(attempts).unwrap();
+            if attempts <= 2 {
+                return Err("temporarily unavailable".into());
+            }
+            crate::db::open::open_archive_connection(path)
+        },
+        |text| {
+            inputs.push(text.to_owned());
+            Ok(vec![place(text)])
+        },
+    );
+    assert_eq!(attempts, 3);
+    assert_eq!(inputs, ["Roma"]);
+    assert_eq!(values(&db)?, "M,N,Roma,other");
+    assert!(event.try_recv().is_err());
     Ok(())
 }
 

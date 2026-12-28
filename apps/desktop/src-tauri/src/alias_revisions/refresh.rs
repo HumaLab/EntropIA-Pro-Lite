@@ -173,6 +173,8 @@ pub(crate) fn start(app: tauri::AppHandle, path: PathBuf) {
                 true
             },
             #[cfg(feature = "local-ml")]
+            crate::db::open::open_archive_connection,
+            #[cfg(feature = "local-ml")]
             |text| ner::spacy::extract_mentions_with_spacy(&app, &path, text, &[]),
         );
     });
@@ -182,6 +184,8 @@ pub(super) fn watch(
     path: &std::path::Path,
     notify: impl Fn() + Sync,
     mut wait: impl FnMut() -> bool,
+    #[cfg(feature = "local-ml")] mut open_worker: impl FnMut(&std::path::Path) -> std::result::Result<Connection, String>
+        + Send,
     #[cfg(feature = "local-ml")] mut extract: impl FnMut(&str) -> std::result::Result<Vec<Entity>, String>
         + Send,
 ) {
@@ -195,12 +199,20 @@ pub(super) fn watch(
             let (wake, ticks) = std::sync::mpsc::sync_channel(1);
             let notify = &notify;
             _scope.spawn(move || {
-                let Ok(mut db) = crate::db::open::open_archive_connection(path) else {
-                    log::warn!("Local Alias refresh unavailable");
-                    return;
+                let mut ticks = ticks.into_iter();
+                let mut warned = false;
+                let (mut db, first) = loop {
+                    let Some(token) = ticks.next() else { return };
+                    if let Ok(db) = open_worker(path) {
+                        break (db, token);
+                    }
+                    if !warned {
+                        log::warn!("Local Alias refresh unavailable; retrying on watcher ticks");
+                        warned = true;
+                    }
                 };
                 let mut queue = Queue::default();
-                for token in ticks {
+                for token in std::iter::once(first).chain(ticks) {
                     if token == queue.cursor && queue.settling.is_empty() {
                         continue;
                     }
