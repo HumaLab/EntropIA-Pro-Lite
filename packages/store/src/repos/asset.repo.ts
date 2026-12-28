@@ -225,15 +225,18 @@ export class AssetRepo {
         createdAt: Date.now(),
       }
       const snapshotRevision = snapshotRows[0]!.snapshot_revision
-      const positionUpdates = orderedAssets.flatMap((asset, index) => {
+      // Avoid temporary crossings in row-level triggers: move earlier pages
+      // from the front and later pages from the back.
+      const earlier: { sql: string; params: (string | number)[] }[] = []
+      const later: typeof earlier = []
+      orderedAssets.forEach((asset, index) => {
         const finalSortIndex = index > sourceIndex ? index + 1 : index
-        if (asset.sortIndex === finalSortIndex) return []
-        return [
-          {
-            sql: 'UPDATE assets SET sort_index = ? WHERE id = ? AND item_id = ?',
-            params: [finalSortIndex, asset.id, data.itemId],
-          },
-        ]
+        if (asset.sortIndex === finalSortIndex) return
+        const updates = finalSortIndex < asset.sortIndex ? earlier : later
+        updates.push({
+          sql: 'UPDATE assets SET sort_index = ? WHERE id = ? AND item_id = ?',
+          params: [finalSortIndex, asset.id, data.itemId],
+        })
       })
 
       try {
@@ -279,7 +282,8 @@ export class AssetRepo {
               createdAsset.createdAt,
             ],
           },
-          ...positionUpdates,
+          ...earlier,
+          ...later.reverse(),
         ])
         return createdAsset
       } catch (error) {

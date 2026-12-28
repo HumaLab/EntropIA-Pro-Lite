@@ -97,6 +97,56 @@ fn every_invalid_example_fails_with_its_code_and_scope() {
 }
 
 #[test]
+fn keeping_pages_renumbers_without_invalidating_unchanged_text_order() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut db = rusqlite::Connection::open_in_memory().unwrap();
+    crate::db::repairs::migrate_archive(&mut db).unwrap();
+    let package = fixtures().join("valid/doc-revision2.entropia.zip");
+    let limits = Limits::default();
+    let run = |db: &rusqlite::Connection| {
+        let preview = import::inspect(db, &package, &limits).unwrap();
+        import::import(
+            db,
+            dir.path(),
+            &package,
+            &limits,
+            preview.fingerprint.as_deref(),
+        )
+        .unwrap()
+    };
+    let first = run(&db);
+    let item = first.items[0].item_id.as_deref().unwrap();
+    // Model the earlier revision with two kept pages at -2,-1 instead of 0,1.
+    db.execute_batch(
+        "UPDATE items SET metadata=json_set(metadata,'$.__entropia_app_package.revision',1);
+         INSERT INTO extractions(id,asset_id,text_content,method,created_at)
+         SELECT id,id,path,'ocr',sort_index FROM assets;
+         UPDATE assets SET sort_index=sort_index-2;",
+    )
+    .unwrap();
+    crate::alias_revisions::install(&mut db).unwrap();
+    let before = crate::nlp::text_provider::get_item_text(&db, item).unwrap();
+    assert_eq!(run(&db).items[0].outcome, import::Outcome::Update);
+    assert_eq!(
+        crate::nlp::text_provider::get_item_text(&db, item).unwrap(),
+        before
+    );
+    assert_eq!(
+        crate::alias_revisions::current_revision(&db, item, None).unwrap(),
+        0
+    );
+    db.execute_batch(
+        "UPDATE items SET metadata=json_set(metadata,'$.__entropia_app_package.revision',1);
+         UPDATE assets SET sort_index=1-sort_index;",
+    )
+    .unwrap();
+    let reversed = crate::alias_revisions::current_revision(&db, item, None).unwrap();
+    assert!(reversed > 0);
+    assert_eq!(run(&db).items[0].outcome, import::Outcome::Update);
+    assert!(crate::alias_revisions::current_revision(&db, item, None).unwrap() > reversed);
+}
+
+#[test]
 fn every_valid_example_passes_with_its_digests_and_ack() {
     let mut checked = 0;
     for (name, entry) in expected() {

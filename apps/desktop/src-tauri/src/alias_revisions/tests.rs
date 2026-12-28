@@ -61,6 +61,108 @@ fn keep_reorder_invalidates_only_completed_item_evidence() -> Result<()> {
 }
 
 #[test]
+fn renumbering_without_crossings_keeps_completed_scopes() -> Result<()> {
+    let mut db = Connection::open_in_memory()?;
+    seed(&mut db)?;
+    db.execute_batch(
+        "UPDATE assets SET sort_index=CASE id WHEN 'a' THEN 1 ELSE 2 END;
+         INSERT INTO extractions(id,asset_id,text_content,method,created_at)
+         VALUES ('y','b','second','ocr',2);",
+    )?;
+    install(&mut db)?;
+    for scope in [None, Some("a"), Some("b")] {
+        for stream in [Stream::Entities, Stream::Triples] {
+            assert!(publish(&mut db, "i", scope, 0, stream, |_| Ok(()))?);
+        }
+    }
+    // Move the upper bound first so no intermediate layout crosses a sibling.
+    db.execute_batch(
+        "BEGIN;
+         UPDATE assets SET sort_index=20 WHERE id='b';
+         UPDATE assets SET sort_index=10 WHERE id='a';
+         COMMIT;",
+    )?;
+    assert_eq!(token(&db, None)?, 0);
+    assert_eq!(ids(&db, "current")?, "a,b,i,ta,tb,ti");
+    Ok(())
+}
+
+#[test]
+fn only_siblings_in_the_same_text_stream_can_cross() -> Result<()> {
+    let mut db = Connection::open_in_memory()?;
+    seed(&mut db)?;
+    db.execute_batch(
+        "INSERT INTO transcriptions(id,asset_id,text_content,model,created_at)
+         VALUES ('t','b','speech','model',1);",
+    )?;
+    install(&mut db)?;
+    db.execute_batch("UPDATE assets SET sort_index=3 WHERE id='a'")?;
+    assert_eq!(token(&db, None)?, 0);
+    db.execute_batch(
+        "INSERT INTO transcriptions(id,asset_id,text_content,model,created_at)
+         VALUES ('u','a','','model',1);",
+    )?;
+    let previous = token(&db, None)?;
+    db.execute_batch("UPDATE assets SET sort_index=0 WHERE id='a'")?;
+    assert!(token(&db, None)? > previous);
+    assert_eq!(token(&db, Some("a"))?, previous);
+    Ok(())
+}
+
+#[test]
+fn timestamp_only_crossings_change_the_item_but_not_page_tokens() -> Result<()> {
+    let mut db = Connection::open_in_memory()?;
+    seed(&mut db)?;
+    db.execute_batch(
+        "INSERT INTO extractions(id,asset_id,text_content,method,created_at)
+         VALUES ('y','b','second','ocr',2);
+         INSERT INTO transcriptions(id,asset_id,text_content,model,created_at)
+         VALUES ('u','a','one','model',1),('t','b','two','model',2);",
+    )?;
+    install(&mut db)?;
+    db.execute_batch("UPDATE extractions SET created_at=2 WHERE asset_id='a'")?;
+    assert_eq!(token(&db, None)?, 0);
+    db.execute_batch("UPDATE extractions SET created_at=3 WHERE asset_id='a'")?;
+    let first = token(&db, None)?;
+    assert!(first > 0);
+    db.execute_batch("UPDATE transcriptions SET created_at=3 WHERE asset_id='a'")?;
+    assert!(token(&db, None)? > first);
+    assert_eq!(token(&db, Some("a"))?, 0);
+    Ok(())
+}
+
+#[test]
+fn installed_mixed_offsets_follow_tied_sources_and_empty_separators() -> Result<()> {
+    let mut db = Connection::open_in_memory()?;
+    seed(&mut db)?;
+    install(&mut db)?;
+    db.execute_batch(
+        "DROP VIEW alias_page_positions;
+         CREATE VIEW alias_page_positions AS SELECT 1 AS shift;
+         DROP TRIGGER alias_text_asset_layout;
+         CREATE TRIGGER alias_text_asset_layout AFTER UPDATE ON assets BEGIN SELECT 1; END;
+         INSERT INTO assets(id,item_id,path,type,created_at) VALUES ('0','i','0','image',3);
+         INSERT INTO extractions(id,asset_id,text_content,method,created_at)
+         VALUES ('y','b','B','ocr',1),('z','0','','ocr',1);
+         INSERT INTO transcriptions(id,asset_id,text_content,model,created_at)
+         VALUES ('v','b','T','model',1),('u','a','A','model',1),('t','0','Z','model',1);",
+    )?;
+    install(&mut db)?;
+    let offsets: String = db.query_row(
+        "SELECT group_concat(asset_id || ':' || page_start || ':' || shift) FROM
+          (SELECT * FROM alias_page_positions WHERE size>0 ORDER BY page_start+shift)",
+        [],
+        |r| r.get(0),
+    )?;
+    // Aggregate: ' original B Z A T'; page texts: 'Z', 'original A', 'B T'.
+    assert_eq!(offsets, "a:0:1,b:0:10,0:0:12,a:9:5,b:2:14");
+    let previous = token(&db, None)?;
+    db.execute_batch("UPDATE assets SET sort_index=1 WHERE id='0'")?;
+    assert!(token(&db, None)? > previous);
+    Ok(())
+}
+
+#[test]
 fn moving_a_page_invalidates_both_completed_items() -> Result<()> {
     let mut db = Connection::open_in_memory()?;
     seed(&mut db)?;

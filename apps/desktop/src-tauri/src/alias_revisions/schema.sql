@@ -46,17 +46,70 @@ END;
 
 -- Keep imports can reorder or move text without editing it. Record one
 -- aggregate-only event per affected item, retaining the page for provenance.
-CREATE TRIGGER IF NOT EXISTS alias_text_asset_layout
+-- SQLite checks each row, not the final transaction layout. Bulk renumbering
+-- must move increasing indices from the end first (decreasing from the start)
+-- to avoid a temporary crossing. Compare only within each provider stream.
+DROP TRIGGER IF EXISTS alias_text_asset_layout;
+CREATE TRIGGER alias_text_asset_layout
 AFTER UPDATE OF sort_index,item_id ON assets
 WHEN (OLD.sort_index IS NOT NEW.sort_index OR OLD.item_id IS NOT NEW.item_id)
  AND (EXISTS (SELECT 1 FROM extractions WHERE asset_id=NEW.id)
    OR EXISTS (SELECT 1 FROM transcriptions WHERE asset_id=NEW.id))
+ AND (OLD.item_id IS NOT NEW.item_id OR EXISTS (
+     SELECT 1 FROM extractions src
+     JOIN assets b ON b.item_id=NEW.item_id AND b.id<>NEW.id
+     JOIN extractions s ON s.asset_id=b.id
+     WHERE src.asset_id=NEW.id
+       AND ((OLD.sort_index,src.created_at,NEW.id) < (b.sort_index,s.created_at,b.id))
+        <> ((NEW.sort_index,src.created_at,NEW.id) < (b.sort_index,s.created_at,b.id))
+     UNION ALL
+     SELECT 1 FROM transcriptions src
+     JOIN assets b ON b.item_id=NEW.item_id AND b.id<>NEW.id
+     JOIN transcriptions s ON s.asset_id=b.id
+     WHERE src.asset_id=NEW.id
+       AND ((OLD.sort_index,src.created_at,NEW.id) < (b.sort_index,s.created_at,b.id))
+        <> ((NEW.sort_index,src.created_at,NEW.id) < (b.sort_index,s.created_at,b.id))
+ ))
 BEGIN
     INSERT INTO alias_revision_changes(item_id,asset_id,source_revision,changed_at,reason)
     SELECT item_id, NEW.id,
            coalesce((SELECT source_revision FROM processing_asset_revisions WHERE asset_id=NEW.id),0),
            strftime('%s','now') * 1000, 'asset_layout'
     FROM (SELECT OLD.item_id AS item_id UNION SELECT NEW.item_id);
+END;
+
+-- Reprocessing may change just the timestamp that breaks a sort tie.
+-- Leave content/method invalidations to 0032 to avoid duplicate events.
+CREATE TRIGGER IF NOT EXISTS alias_extraction_layout
+AFTER UPDATE OF created_at ON extractions
+WHEN OLD.created_at IS NOT NEW.created_at
+ AND OLD.text_content IS NEW.text_content AND OLD.method IS NEW.method
+BEGIN
+    INSERT INTO alias_revision_changes(item_id,asset_id,source_revision,changed_at,reason)
+    SELECT a.item_id, a.id, coalesce(r.source_revision,0), strftime('%s','now') * 1000, 'asset_layout'
+    FROM assets a LEFT JOIN processing_asset_revisions r ON r.asset_id=a.id
+    WHERE a.id=NEW.asset_id AND EXISTS (
+        SELECT 1 FROM assets b JOIN extractions s ON s.asset_id=b.id
+        WHERE b.item_id=a.item_id AND b.sort_index=a.sort_index AND b.id<>a.id
+          AND ((OLD.created_at,a.id) < (s.created_at,b.id))
+           <> ((NEW.created_at,a.id) < (s.created_at,b.id))
+    );
+END;
+
+CREATE TRIGGER IF NOT EXISTS alias_transcription_layout
+AFTER UPDATE OF created_at ON transcriptions
+WHEN OLD.created_at IS NOT NEW.created_at
+ AND OLD.text_content IS NEW.text_content
+BEGIN
+    INSERT INTO alias_revision_changes(item_id,asset_id,source_revision,changed_at,reason)
+    SELECT a.item_id, a.id, coalesce(r.source_revision,0), strftime('%s','now') * 1000, 'asset_layout'
+    FROM assets a LEFT JOIN processing_asset_revisions r ON r.asset_id=a.id
+    WHERE a.id=NEW.asset_id AND EXISTS (
+        SELECT 1 FROM assets b JOIN transcriptions s ON s.asset_id=b.id
+        WHERE b.item_id=a.item_id AND b.sort_index=a.sort_index AND b.id<>a.id
+          AND ((OLD.created_at,a.id) < (s.created_at,b.id))
+           <> ((NEW.created_at,a.id) < (s.created_at,b.id))
+    );
 END;
 
 -- The event id orders edits even within a single second. For NULL-asset
@@ -163,7 +216,8 @@ LEFT JOIN alias_evidence_revisions r ON r.stream=e.stream AND r.evidence_id=e.ev
 
 -- Source timestamps break ties in text_provider's ordering only. Expose offsets,
 -- not ingestion dates, to the Alias context and counting queries.
-CREATE VIEW IF NOT EXISTS alias_page_positions AS
+DROP VIEW IF EXISTS alias_page_positions;
+CREATE VIEW alias_page_positions AS
 WITH mixed AS MATERIALIZED (
   SELECT item_id FROM entities WHERE asset_id IS NULL AND source IS NOT 'manual'
   INTERSECT
@@ -181,7 +235,7 @@ WITH mixed AS MATERIALIZED (
     LEFT JOIN extractions x ON x.asset_id=a.id
 ), positions AS (
   SELECT *, sum(size+1) OVER (
-    PARTITION BY item_id ORDER BY kind, sort_index, created_at
+    PARTITION BY item_id ORDER BY kind, sort_index, created_at, asset_id
     ROWS UNBOUNDED PRECEDING
   ) - size - 1 - page_start AS shift
   FROM parts
