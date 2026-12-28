@@ -679,6 +679,7 @@ impl OpenRouterClient {
             api_key: route.api_key,
             model: route.model,
             custom_endpoint: route.endpoint,
+            time_limit: None,
         };
         let request = match (route.provider, sender.custom_endpoint.as_deref()) {
             (FlowProvider::Custom, Some(url)) => sender.client.post(url),
