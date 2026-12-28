@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ENTITY_AUTHORITIES_SETTING, type AuthorityState } from '$lib/entity-authorities'
 import type { TypedKind } from '$lib/entity-typed-match'
 import { locale } from '$lib/i18n'
-import EntityTypedTab from './EntityTypedTab.svelte'
+import EntityAliasesTab from './EntityAliasesTab.svelte'
 
 const mocks = vi.hoisted(() => ({
   list: vi.fn(),
@@ -29,6 +29,7 @@ vi.mock('$lib/db', () => ({
 }))
 // Its own reads are covered in EntityAliasKindFilter.test.ts.
 vi.mock('$lib/entity-alias-kinds', () => ({ loadAliasKinds: async () => new Map() }))
+vi.mock('$lib/entity-match-context', () => ({ loadMatchContext: async () => new Map() }))
 vi.mock('$lib/entity-geo', () => ({ geoEntries: mocks.geo }))
 
 interface Row {
@@ -100,6 +101,22 @@ const click = (name: string | RegExp) => fireEvent.click(button(name))
 const merges = () => mocks.upsert.mock.calls.map(([entry]) => entry)
 const suggestions = () => screen.getByRole('region', { name: 'Sugerencias' })
 
+const TABS: Record<TypedKind, string> = {
+  place: 'Lugares',
+  organization: 'Organizaciones',
+  date: 'Fechas',
+  year: 'Años',
+  month: 'Meses',
+  day: 'Días',
+  time: 'Horas',
+}
+
+/** The whole Alias tab, with the reference names of one type; it suggests every type. */
+async function open(kind: TypedKind): Promise<void> {
+  render(EntityAliasesTab)
+  await fireEvent.click(screen.getByRole('tab', { name: TABS[kind] }))
+}
+
 /** Opens the group called `canonical` and waits until its names were checked. */
 async function openGroup(canonical: string): Promise<void> {
   await fireEvent.click(await screen.findByRole('button', { name: new RegExp(`^${canonical} `) }))
@@ -108,7 +125,7 @@ async function openGroup(canonical: string): Promise<void> {
 
 async function openCompanies(): Promise<void> {
   archive.organization = COMPANIES
-  render(EntityTypedTab, { kind: 'organization' })
+  await open('organization')
   await openGroup('Loma Negra S.A.')
 }
 
@@ -230,7 +247,7 @@ describe('EntityTypedTab guards', () => {
 
   it('merges nothing while the check cannot be made, and lets the owner retry', async () => {
     archive.organization = COMPANIES
-    render(EntityTypedTab, { kind: 'organization' })
+    await open('organization')
     const header = await screen.findByRole('button', { name: /^Loma Negra S\.A\. / })
     mocks.distinct.mockRejectedValue(new Error('db locked'))
     await fireEvent.click(header)
@@ -254,20 +271,28 @@ describe('EntityTypedTab guards', () => {
   it('shows no suggestions when the discarded matches cannot be read', async () => {
     archive.organization = COMPANIES
     mocks.stored.set(`${ENTITY_AUTHORITIES_SETTING}_organization`, '{')
-    render(EntityTypedTab, { kind: 'organization' })
+    await open('organization')
     expect(await screen.findByRole('alert')).toHaveTextContent(/no se muestran sugerencias/)
     expect(screen.queryByText('LOMA NEGRA SA')).not.toBeInTheDocument()
   })
 })
 
 describe('EntityTypedTab aliases', () => {
-  it('says that the list is global and where to edit it, and deletes after confirming', async () => {
+  it('can be edited and deleted, after confirming, whatever type is shown', async () => {
     rows = [row('Mdme. Cuevas', 'Carmela Cuevas')]
-    render(EntityTypedTab, { kind: 'date' })
+    await open('date')
     const list = await screen.findByRole('region', { name: 'Alias de entidades' })
     expect(await within(list).findByText('Carmela Cuevas')).toBeInTheDocument()
-    expect(list).toHaveTextContent(/Lista global.*abrí «Personas»/)
 
+    await click('Editar el alias Mdme. Cuevas')
+    await fireEvent.input(within(list).getByRole('textbox', { name: 'Nombre canónico' }), {
+      target: { value: 'Carmen Cuevas' },
+    })
+    await fireEvent.click(within(list).getByRole('button', { name: 'Guardar' }))
+    expect(await within(list).findByText('Carmen Cuevas')).toBeInTheDocument()
+    expect(merges()).toEqual([{ alias: 'Mdme. Cuevas', canonical: 'Carmen Cuevas' }])
+
+    await waitFor(() => expect(button('Eliminar el alias Mdme. Cuevas')).toBeEnabled())
     await click('Eliminar el alias Mdme. Cuevas')
     expect(mocks.remove).not.toHaveBeenCalled()
     const dialog = await screen.findByRole('dialog')
@@ -279,21 +304,24 @@ describe('EntityTypedTab aliases', () => {
   it('offers to retry next to the list that failed', async () => {
     mocks.list.mockRejectedValueOnce(new Error('db locked'))
     archive.organization = COMPANIES
-    render(EntityTypedTab, { kind: 'organization' })
+    await open('organization')
     const list = await screen.findByRole('region', { name: 'Alias de entidades' })
-    await fireEvent.click(await within(list).findByRole('button', { name: 'Reintentar' }))
+    const retry = await within(list).findByRole('button', { name: 'Reintentar' })
+    await waitFor(() => expect(retry).toBeEnabled())
+    // Without the aliases there is no telling what is already merged.
+    expect(within(suggestions()).queryByText('Loma Negra S.A.')).toBeNull()
+    await fireEvent.click(retry)
     expect(await within(list).findByText(/^Todavía no hay alias/)).toBeInTheDocument()
     expect(within(suggestions()).getByText('Loma Negra S.A.')).toBeInTheDocument()
   })
 
-  it('shares no id with another view mounted at the same time', async () => {
+  it('repeats no id with a group and the confirmation open', async () => {
     archive.organization = COMPANIES
     rows = [row('Mdme. Cuevas', 'Carmela Cuevas')]
-    render(EntityTypedTab, { kind: 'organization' })
-    render(EntityTypedTab, { kind: 'organization' })
-    for (const header of await screen.findAllByRole('button', { name: /^Loma Negra S\.A\. / })) {
-      await fireEvent.click(header)
-    }
+    archive.place = ['Estancia La Unión', 'Estancia La Union']
+    await open('organization')
+    await openGroup('Loma Negra S.A.')
+    await openGroup('Estancia La Unión')
     // The confirmation has a title of its own.
     await fireEvent.click(screen.getAllByRole('button', { name: /^Eliminar el alias/ })[0]!)
     await screen.findByRole('dialog')
@@ -301,21 +329,18 @@ describe('EntityTypedTab aliases', () => {
     const targets = [...document.querySelectorAll('[aria-labelledby]')].flatMap((element) =>
       element.getAttribute('aria-labelledby')!.split(/\s+/)
     )
-    expect(targets.length).toBeGreaterThan(8)
+    expect(targets.length).toBeGreaterThan(4)
     for (const id of targets) {
       expect(document.querySelectorAll(`[id="${id}"]`), id).toHaveLength(1)
     }
     const ids = [...document.querySelectorAll('[id]')].map(({ id }) => id)
     expect(new Set(ids).size).toBe(ids.length)
-    for (const taken of ['aliases-title', 'alias-suggestions-title', 'alias-delete-title']) {
-      expect(ids).not.toContain(`entity-${taken}`)
-    }
   })
 })
 
 describe('EntityTypedTab reference names', () => {
   it('adds one name per line, commas included, without asking for years', async () => {
-    render(EntityTypedTab, { kind: 'place' })
+    await open('place')
     await fireEvent.click(await screen.findByRole('button', { name: 'Nombres de referencia' }))
     expect(screen.queryByRole('spinbutton')).not.toBeInTheDocument()
 
@@ -336,7 +361,7 @@ describe('EntityTypedTab reference names', () => {
   })
 
   it('says when there is nothing to add', async () => {
-    render(EntityTypedTab, { kind: 'organization' })
+    await open('organization')
     await fireEvent.click(await screen.findByRole('button', { name: 'Nombres de referencia' }))
     await click('Agregar')
     expect(await screen.findByText('No hay nombres para importar.')).toBeInTheDocument()
@@ -347,7 +372,7 @@ describe('EntityTypedTab reference names', () => {
 describe('EntityTypedTab place catalogue', () => {
   it('suggests catalogue names, and shows them to read, search and page', async () => {
     archive.place = ['EEUU']
-    render(EntityTypedTab, { kind: 'place' })
+    await open('place')
     expect(await within(suggestions()).findByText('Estados Unidos')).toBeInTheDocument()
 
     await click('Catálogo de lugares')
@@ -374,7 +399,7 @@ describe('EntityTypedTab place catalogue', () => {
   it('sorts each kind of place by name without touching the shared list', async () => {
     const shared = ['Zambia', 'África', 'Bélgica'].map((name) => ({ ...GEO[0]!, id: name, name }))
     mocks.geo.mockReturnValue(shared)
-    render(EntityTypedTab, { kind: 'place' })
+    await open('place')
     await click('Catálogo de lugares')
     const catalogue = await screen.findByRole('region', { name: 'Catálogo de lugares' })
     const names = (await within(catalogue).findAllByRole('listitem')).map((item) =>
@@ -389,7 +414,7 @@ describe('EntityTypedTab place catalogue', () => {
       throw new Error('bad data')
     })
     archive.place = ['Estancia La Unión', 'Estancia La Union']
-    render(EntityTypedTab, { kind: 'place' })
+    await open('place')
     expect(await within(suggestions()).findByText('Estancia La Unión')).toBeInTheDocument()
     expect(screen.getByText(/^No se pudo cargar el catálogo/)).toHaveTextContent('bad data')
   })
@@ -399,7 +424,7 @@ describe('EntityTypedTab blocks per kind', () => {
   it.each(['date', 'year', 'month', 'day', 'time'] as const)(
     'explains the forms of %s and asks for no names',
     async (kind) => {
-      render(EntityTypedTab, { kind })
+      await open(kind)
       await fireEvent.click(await screen.findByRole('button', { name: 'Formas equivalentes' }))
       expect(screen.getByText(/^Sin resolver/)).toBeInTheDocument()
       expect(screen.queryByRole('button', { name: 'Nombres de referencia' })).toBeNull()
@@ -409,7 +434,7 @@ describe('EntityTypedTab blocks per kind', () => {
   )
 
   it('shows neither the catalogue nor the forms for organizations', async () => {
-    render(EntityTypedTab, { kind: 'organization' })
+    await open('organization')
     await screen.findByRole('button', { name: 'Nombres de referencia' })
     expect(screen.queryByRole('button', { name: 'Catálogo de lugares' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Formas equivalentes' })).toBeNull()

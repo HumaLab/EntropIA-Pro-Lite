@@ -709,7 +709,9 @@ Desde ese momento, las entidades del documento y Relaciones 3D leen el alias com
 
 En **Laboratorio → Alias**, usá **Tipo de entidad de los alias** para filtrar los alias guardados sin cambiar las sugerencias. Se tienen en cuenta tanto la variante como el nombre canónico. Si aparecen con varios tipos, el alias figura en cada uno. **Otros / sin tipo** reúne los que no tienen ninguna de las ocho categorías en el archivo.
 
-Elegí qué querés revisar en **Alias**: **Personas**, **Lugares**, **Organizaciones**, **Fechas**, **Años**, **Meses**, **Días** u **Horas**. La selección cambia las sugerencias; no vuelve a extraer entidades de los documentos.
+**Sugerencias** es una sola lista con los grupos de todos los tipos de entidad, y cada grupo indica el suyo. En **Tipo de entidad de las sugerencias**, dejá **Todos los tipos** (la opción inicial, que puede demorar más en cargar) o elegí uno de los ocho. Este filtro es independiente: no cambia el de los alias guardados ni la categoría de las referencias.
+
+Arriba, en **Tipo de entidad**, elegí la categoría de las referencias: **Personas**, **Lugares**, **Organizaciones**, **Fechas**, **Años**, **Meses**, **Días** u **Horas**. Esa selección no filtra las sugerencias ni vuelve a extraer entidades de los documentos.
 
 - **Personas:** pulsá **Nombres de referencia**, **Pegar o importar una lista** o **Criterios de coincidencia** para abrir o cerrar cada sección. Las tres empiezan plegadas.
 - **Lugares:** consultá el catálogo local de GeoNames. Incluye países, capitales, ciudades de al menos 100.000 habitantes y localidades argentinas. Una ciudad y su país no son variantes del mismo lugar.
@@ -718,13 +720,13 @@ Elegí qué querés revisar en **Alias**: **Personas**, **Lugares**, **Organizac
 
 Las referencias y los descartes se guardan por categoría en este dispositivo. Los alias aceptados siguen aplicándose por texto en todo el archivo. Si una misma forma aparece en tipos distintos, revisá las menciones antes de unirlas.
 
-**Alias de entidades**, **Sugerencias** y **Coincidencias descartadas** tienen buscadores, filtros y páginas independientes de hasta 10 registros. La búsqueda abarca todas las páginas de esa lista. Podés filtrar los alias según si el nombre canónico figura entre los de referencia, las sugerencias según si tienen dudas y los descartes según si son pares o grupos.
+**Alias de entidades**, **Sugerencias** y **Coincidencias descartadas** tienen buscadores, filtros y páginas independientes de hasta 10 registros. La búsqueda abarca todas las páginas de esa lista. Podés filtrar los alias según si el nombre canónico figura entre los de referencia, las sugerencias también según si tienen dudas y los descartes según si son pares o grupos.
 
 Para revisar una propuesta en **Sugerencias**:
 
 1. Abrí el grupo y elegí el **Nombre canónico**. Desplegá el puntaje de una variante para ver qué datos se tuvieron en cuenta.
-2. Revisá **Se unen al aceptar**. Usá **Quitar** para excluir un nombre o **Agregar variante** para incorporar uno que falta. Las variantes en **Dudas** no se unen mientras sigan en esa sección.
-3. Pulsá **Aceptar** para guardar las asociaciones indicadas o **Descartar** para rechazar el grupo. Los descartes se guardan en este dispositivo y podés restaurarlos desde la misma solapa.
+2. Revisá los nombres; las acciones dependen del tipo del grupo. En **Personas**, usá **Quitar** para excluir un nombre o **Agregar variante** para incorporar uno que falta; las variantes en **Dudas** no se unen mientras sigan en esa sección. En los demás tipos, podés **Unir** o **Descartar** cada nombre por separado.
+3. Pulsá **Aceptar** para guardar las asociaciones indicadas o **Descartar** para rechazar el grupo. Los descartes se guardan en este dispositivo. Para restaurarlos, elegí arriba la categoría del grupo y abrí **Coincidencias descartadas**.
 
 La pestaña **Mapa** muestra lugares asociados al documento. Podés seleccionar un marcador, ajustar la ubicación y guardarla, o restablecerla cuando esté disponible. Ver el mapa y buscar lugares requiere Internet. Comprobá que cada lugar corresponda a la fuente.
 

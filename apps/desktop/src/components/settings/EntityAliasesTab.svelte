@@ -7,17 +7,22 @@
    * and Relaciones 3D show the change without restarting. Follows the
    * AgentParametersTab layout (Card, section copy, inline editing).
    *
-   * Next to it, or below when there is no room, the scored suggestions (T5 of
+   * Next to it, or below when there is no room, the suggestions of every type in
+   * one list with a type filter of its own (T7 of
+   * `odd/tasks/laboratory-navigation.md`, S5). Both lists are always there: the
+   * type chosen at the top only decides which reference names, examples and
+   * discarded matches are shown around them.
+   *
+   * The scored suggestions of people live here (T5 of
    * `odd/tasks/entity-disambiguation.md`): they follow from the archive, the
    * reference names, the discarded matches and the criteria, so any change to
-   * one of those recomputes them. Each group is
-   * a closed row (name, variants, counts); its details are rendered only while
-   * it is open, because a real archive has thousands of names.
+   * one of those recomputes them. Those of the other types come from
+   * `entity-typed-suggestions.svelte.ts`. The details of a group are rendered
+   * only while it is open, because a real archive has thousands of names.
    *
-   * The reference names, the import and the criteria come first, closed, and the
-   * discarded matches last. The lists show ten entries at a time, but every
-   * check here runs over all of them. They stay mounted while they reload, so
-   * no change sends the owner back to the first page.
+   * The lists show ten entries at a time, but every check here runs over all of
+   * them. They stay mounted while they reload, so no change sends the owner back
+   * to the first page. Only one change is saved at a time, whatever its type.
    */
   import { onMount } from 'svelte'
   import { SvelteSet } from 'svelte/reactivity'
@@ -32,7 +37,6 @@
     IconButton,
     Input,
     SelectTrigger,
-    StatusBadge,
     ToolbarMenu,
     type ToolbarMenuItem,
   } from '@entropia/ui'
@@ -56,22 +60,34 @@
     type MatchSettings,
   } from '$lib/entity-match-score'
   import { loadMatchSettings } from '$lib/entity-match-settings'
+  import type { SuggestionRow, SuggestionSource } from '$lib/entity-suggestion-list'
   import type { TypedKind } from '$lib/entity-typed-match'
   import { checkTypedMerge } from '$lib/entity-typed-store'
+  import {
+    createTypedSuggestions,
+    TYPED_KINDS,
+    type TypedSuggestionRow,
+  } from '$lib/entity-typed-suggestions.svelte'
+  import { messageOf, type EntityViewKind } from '$lib/entity-typed-ui'
   import { t } from '$lib/i18n'
   import EntityAliasKindFilter from './EntityAliasKindFilter.svelte'
   import EntityAuthorityExclusions from './EntityAuthorityExclusions.svelte'
   import EntityAuthorityPanel from './EntityAuthorityPanel.svelte'
   import EntityMatchExplanation from './EntityMatchExplanation.svelte'
   import EntityPagedList from './EntityPagedList.svelte'
+  import EntitySuggestions from './EntitySuggestions.svelte'
+  import EntityTypedGroup from './EntityTypedGroup.svelte'
   import EntityTypedSelector from './EntityTypedSelector.svelte'
   import EntityTypedTab from './EntityTypedTab.svelte'
 
-  /** Which kind of entity is shown; the rest of this file is about people. */
-  let kind = $state<'person' | TypedKind>('person')
+  /** Whose reference names, examples and discarded matches are shown. */
+  let kind = $state<EntityViewKind>('person')
+  /** Which suggestions are shown, apart from the kind above. */
+  let suggestionKind = $state<'all' | EntityViewKind>('all')
 
-  let aliases = $state<EntityAlias[]>([])
-  let loading = $state(true)
+  let aliases = $state.raw<EntityAlias[]>([])
+  /** False until the aliases are read, and again when that fails. */
+  let aliasesRead = $state(false)
   let loadError = $state<string | null>(null)
   let editingId = $state<string | null>(null)
   let editingCanonical = $state('')
@@ -87,14 +103,26 @@
   let authoritiesError = $state<string | null>(null)
   let settings = $state.raw<MatchSettings | null>(null)
   let settingsError = $state<string | null>(null)
-  let suggestionsLoading = $state(false)
   /** The archive's names were read: until then the groups are incomplete. */
   let valuesRead = $state(false)
+  let valuesError = $state<string | null>(null)
+  /** Reads of everything under way. */
+  let loads = $state(0)
+  /** Last read of the aliases and of people, so an older answer never replaces it. */
+  let lastAliasRead = 0
+  let lastPeopleRead = 0
+  /** Why the last change to a suggestion was refused. */
   let suggestionsError = $state<string | null>(null)
   let acceptingKey = $state<string | null>(null)
   /** A discarded or restored match is being saved. */
   let savingMatch = $state(false)
-  const busy = $derived(acceptingKey !== null || savingMatch)
+  const typed = createTypedSuggestions({
+    aliases: () => (aliasesRead ? aliases : null),
+    busy: () => busy,
+    reloadAliases: loadAliases,
+    report: (problem) => (suggestionsError = problem),
+  })
+  const busy = $derived(acceptingKey !== null || savingMatch || saving || deleting || typed.busy)
   /** The canonical the owner picked per suggestion, keyed by the suggested one. */
   let chosenCanonical = $state<Record<string, string>>({})
   /** Ambiguous associations the owner confirmed one by one, for this session. */
@@ -161,6 +189,8 @@
     /** Matters to settle: names left out, and a canonical several people share. */
     toReview: number
     mentions: number
+    /** Mentions of the group as detected: what the owner settles never moves it. */
+    detectedMentions: number
   }
 
   const visibleSuggestions = $derived(
@@ -228,6 +258,7 @@
       aliases,
       toReview: members.length - aliases.length + (homonyms > 0 ? 1 : 0),
       mentions: [canonical, ...aliases].reduce((sum, name) => sum + matcher!.mentionsOf(name), 0),
+      detectedMentions: source.totalMentions,
     }
   }
 
@@ -289,14 +320,72 @@
     return names.some((other) => normalizeEntityAliasKey(other) === nameKey)
   }
 
-  /** Alias rows whose canonical is one of the reference names. */
-  const authorityKeys = $derived(
-    new Set((authorities?.authorities ?? []).map(({ name }) => normalizeEntityAliasKey(name)))
+  /** Names an alias can lead to, for the kind shown: the owner's and the catalogue's. */
+  const referenceKeys = $derived.by(() => {
+    const state = kind === 'person' ? authorities : typed.stateOf(kind)
+    const geo = kind === 'place' ? typed.geo : null
+    return new Set(
+      [...(state?.authorities ?? []), ...(geo ?? [])].map(({ name }) =>
+        normalizeEntityAliasKey(name)
+      )
+    )
+  })
+
+  function hasReference({ canonical }: EntityAlias): boolean {
+    return referenceKeys.has(normalizeEntityAliasKey(canonical))
+  }
+
+  interface PersonRow extends SuggestionRow {
+    kind: 'person'
+    suggestion: VisibleSuggestion
+  }
+
+  const personRows = $derived(
+    visibleSuggestions.map((suggestion): PersonRow => ({
+      key: `person\n${suggestion.key}`,
+      kind: 'person',
+      canonical: suggestion.canonical,
+      names: suggestion.names,
+      preview: previewOf(suggestion),
+      variants: suggestion.members.length,
+      mentions: suggestion.mentions,
+      toReview: suggestion.toReview,
+      weight: suggestion.detectedMentions,
+      suggestion,
+    }))
   )
 
-  function isCatalogued({ canonical }: EntityAlias): boolean {
-    return authorityKeys.has(normalizeEntityAliasKey(canonical))
-  }
+  const personSource = $derived<SuggestionSource<PersonRow>>({
+    kind: 'person',
+    rows: personRows,
+    pending: (!valuesRead && !valuesError) || (!aliasesRead && !loadError),
+    failures: [valuesError, authoritiesError].filter((failure) => failure !== null),
+    notices: [
+      ...(settingsError ? [{ message: settingsError, alert: true }] : []),
+      ...(contextFailed ? [{ message: matchLabel('contextError'), alert: false }] : []),
+    ],
+  })
+
+  const sources = $derived<SuggestionSource<PersonRow | TypedSuggestionRow>[]>([
+    personSource,
+    ...TYPED_KINDS.map((typedKind) => ({
+      kind: typedKind,
+      rows: typed.rows(typedKind),
+      pending: typed.isPending(typedKind) || (!aliasesRead && !loadError),
+      // Without the aliases there is no telling what is already merged.
+      failures: [...(loadError ? [loadError] : []), ...typed.failures(typedKind)],
+      notices:
+        typedKind === 'place' && typed.geoError ? [{ message: typed.geoError, alert: false }] : [],
+    })),
+  ])
+
+  /** Why the blocks above are incomplete, unless the suggestions already say so. */
+  const referenceErrors = $derived.by(() => {
+    if (suggestionKind === 'all' || suggestionKind === kind) return []
+    const errors =
+      kind === 'person' ? [authoritiesError, settingsError] : [typed.stateErrorOf(kind)]
+    return errors.filter((failure) => failure !== null)
+  })
 
   function isOpen({ detected }: VisibleSuggestion): boolean {
     return detected.some((name) => openGroups.has(normalizeEntityAliasKey(name)))
@@ -311,10 +400,6 @@
   function previewOf({ members, aliases: merged }: VisibleSuggestion): string {
     const doubts = members.filter((member) => member.leftOut).map((member) => member.name)
     return [...merged, ...doubts].slice(0, PREVIEW_NAMES).join(' · ')
-  }
-
-  function countLabel(noun: 'mentions' | 'variants', count: number): string {
-    return t(`entityAliases.suggestions.${noun}.${count === 1 ? 'one' : 'other'}`, { count })
   }
 
   function updateManual(suggestion: VisibleSuggestion, change: Partial<ManualVariants>): void {
@@ -410,10 +495,6 @@
     }
   }
 
-  function messageOf(failure: unknown): string {
-    return failure instanceof Error ? failure.message : String(failure ?? '')
-  }
-
   function canonicalItems(suggestion: VisibleSuggestion): ToolbarMenuItem[] {
     return suggestion.names.map((name) => ({
       kind: 'radio' as const,
@@ -434,28 +515,43 @@
       .sort((a, b) => a.canonical.localeCompare(b.canonical) || a.alias.localeCompare(b.alias))
   )
 
+  /** Reads everything again, keeping what is on screen meanwhile. */
   async function load(): Promise<void> {
-    loading = true
-    loadError = null
+    loads += 1
+    suggestionsError = null
+    await Promise.all([loadAliases(), loadPeople(), typed.load()])
+    loads -= 1
+  }
+
+  async function loadAliases(): Promise<void> {
+    const read = ++lastAliasRead
     try {
-      aliases = await getStore().entityAliases.list()
-    } catch (loadFailure) {
-      const detail = loadFailure instanceof Error ? loadFailure.message : String(loadFailure ?? '')
-      loadError = t('entityAliases.loadError', { error: detail })
-    } finally {
-      loading = false
+      const next = await getStore().entityAliases.list()
+      if (read !== lastAliasRead) return
+      adoptAliases(next)
+    } catch (failure) {
+      if (read !== lastAliasRead) return
+      aliasesRead = false
+      loadError = t('entityAliases.loadError', { error: messageOf(failure) })
     }
-    await loadSuggestions()
+  }
+
+  /** Takes the list just read; any read still under way is older. */
+  function adoptAliases(next: EntityAlias[]): void {
+    lastAliasRead += 1
+    aliases = next
+    aliasesRead = true
+    loadError = null
   }
 
   /**
-   * Reads what the suggestions follow from. A failure never touches the alias
-   * list above. The reference names and criteria are read once: from then on
-   * this tab holds what was last saved, which a late read must not replace.
+   * Reads what the suggestions of people follow from. A failure never touches
+   * the alias list or the other types. The reference names and criteria are read
+   * once: from then on this tab holds what was last saved, which a late read must
+   * not replace.
    */
-  async function loadSuggestions(): Promise<void> {
-    suggestionsLoading = true
-    suggestionsError = null
+  async function loadPeople(): Promise<void> {
+    const read = ++lastPeopleRead
     try {
       const [nextValues, nextContext] = await Promise.all([
         getStore().entities.listDistinctValues({ types: ['person'] }),
@@ -463,26 +559,25 @@
         authorities ? undefined : loadAuthorities(),
         settings && !settingsError ? undefined : loadSettings(),
       ])
+      if (read !== lastPeopleRead) return
       values = nextValues
       context = nextContext
       contextFailed = nextContext === null
       valuesRead = true
-    } catch (suggestionsFailure) {
-      suggestionsError = t('entityAliases.suggestions.loadError', {
-        error: messageOf(suggestionsFailure),
-      })
+      valuesError = null
+    } catch (failure) {
+      if (read !== lastPeopleRead) return
+      valuesError = messageOf(failure)
       values = []
       valuesRead = false
-    } finally {
-      suggestionsLoading = false
     }
   }
 
   async function loadAuthorities(): Promise<void> {
-    authoritiesError = null
     try {
       const stored = await loadAuthorityState()
       authorities ??= stored
+      authoritiesError = null
     } catch (failure) {
       authoritiesError = matchLabel('stateError', { error: messageOf(failure) })
     }
@@ -523,7 +618,7 @@
     suggestionsError = null
     let failedVariant = variants[0]!
     try {
-      aliases = await getStore().entityAliases.list()
+      adoptAliases(await getStore().entityAliases.list())
       for (const name of variants) suggestionsError ??= manualConflict(name, canonical, aliases)
       if (suggestionsError) return
       if (!(await checkTypedMerge('person', [canonical, ...variants]))) {
@@ -537,7 +632,7 @@
       await refreshEntityAliases()
       forgetDrafts(suggestion)
       setOpen(suggestion, false)
-      await load()
+      await Promise.all([loadAliases(), loadPeople()])
     } catch (acceptFailure) {
       suggestionsError = describeEntityAliasError(acceptFailure, failedVariant, canonical, t)
     } finally {
@@ -593,13 +688,6 @@
     }
   }
 
-  /** Another kind may have changed the aliases, which all of them share. */
-  function showKind(next: 'person' | TypedKind): void {
-    if (next === kind) return
-    kind = next
-    if (next === 'person') void load()
-  }
-
   function startEditing(row: EntityAlias): void {
     error = null
     editingId = row.id
@@ -613,7 +701,7 @@
   }
 
   async function saveEditing(row: EntityAlias): Promise<void> {
-    if (saving) return
+    if (busy) return
     saving = true
     error = null
     try {
@@ -639,7 +727,7 @@
 
   async function confirmDelete(): Promise<void> {
     const row = pendingDelete
-    if (!row || deleting) return
+    if (!row || busy) return
     deleting = true
     try {
       await getStore().entityAliases.delete(row.id)
@@ -733,7 +821,25 @@
   </li>
 {/snippet}
 
-{#snippet details(suggestion: VisibleSuggestion, index: number)}
+{#snippet retry()}
+  <div>
+    <Button variant="secondary" size="sm" disabled={busy || loads > 0} onclick={() => void load()}>
+      {matchLabel('retry')}
+    </Button>
+  </div>
+{/snippet}
+
+{#snippet typedExclusions(typedKind: TypedKind)}
+  {const references = $derived(typed.stateOf(typedKind))}
+  {#if references}
+    <EntityAuthorityExclusions
+      exclusions={references.exclusions}
+      apply={(change) => typed.apply(typedKind, change)}
+    />
+  {/if}
+{/snippet}
+
+{#snippet personDetails(suggestion: VisibleSuggestion, index: number)}
   {const id = $derived(`${uid}-suggestion-${index}`)}
   {const merged = $derived(suggestion.members.filter((member) => !member.leftOut))}
   {const doubts = $derived(suggestion.members.filter((member) => member.leftOut))}
@@ -865,24 +971,33 @@
   </div>
 {/snippet}
 
-<div class="entity-kind">
-  <EntityTypedSelector {kind} onchange={showKind} disabled={busy || saving || deleting} />
+<div class="entity-disambiguation">
+  <EntityTypedSelector {kind} onchange={(next) => (kind = next)} disabled={busy} />
+
+  {#if referenceErrors.length > 0}
+    <div class="entity-disambiguation__errors">
+      {#each referenceErrors as message (message)}
+        <p class="surface-message surface-message--error" role="alert">{message}</p>
+      {/each}
+      {@render retry()}
+    </div>
+  {/if}
+
   {#if kind !== 'person'}
     {#key kind}
-      <EntityTypedTab {kind} />
+      <EntityTypedTab {kind} {typed} />
     {/key}
   {/if}
-</div>
-
-<!-- Hidden, not removed: what was typed or opened for people stays there. -->
-<div class="entity-disambiguation" hidden={kind !== 'person'}>
+  <!-- Hidden, not removed: what was typed or opened for people stays there. -->
   {#if authorities && settings}
-    <EntityAuthorityPanel
-      state={authorities}
-      {settings}
-      onstate={(next) => (authorities = next)}
-      onsettings={adoptSettings}
-    />
+    <div data-testid="entity-person-references" hidden={kind !== 'person'}>
+      <EntityAuthorityPanel
+        state={authorities}
+        {settings}
+        onstate={(next) => (authorities = next)}
+        onsettings={adoptSettings}
+      />
+    </div>
   {/if}
 
   <div class="entity-disambiguation__lists">
@@ -899,7 +1014,8 @@
 
         {#if loadError}
           <p class="surface-message surface-message--error" role="alert">{loadError}</p>
-        {:else if loading && sorted.length === 0}
+          {@render retry()}
+        {:else if !aliasesRead}
           <p class="entity-aliases__note">{t('entityAliases.loading')}</p>
         {:else if sorted.length === 0}
           <p class="entity-aliases__note">{t('entityAliases.empty')}</p>
@@ -911,7 +1027,7 @@
                 items={rows}
                 resetKey={type}
                 text={({ alias, canonical }) => `${alias} ${canonical}`}
-                flagged={isCatalogued}
+                flagged={hasReference}
               >
                 {#snippet children(page)}
                   <ul class="entity-aliases__list">
@@ -931,7 +1047,7 @@
                               <Button
                                 variant="primary"
                                 size="sm"
-                                disabled={saving}
+                                disabled={busy}
                                 onclick={() => void saveEditing(row)}
                               >
                                 {t('entityAliases.save')}
@@ -967,6 +1083,7 @@
                               label={t('entityAliases.deleteAria', { alias: row.alias })}
                               title={t('entityAliases.deleteAria', { alias: row.alias })}
                               data-testid={`entity-alias-delete-${row.id}`}
+                              disabled={busy}
                               onclick={() => requestDelete(row)}
                             >
                               <ActionIcon name="delete" size={14} />
@@ -984,93 +1101,44 @@
       </section>
     </Card>
 
-    <Card>
-      <section class="entity-aliases" aria-labelledby="entity-alias-suggestions-title">
-        <div class="entity-aliases__copy">
-          <h2 id="entity-alias-suggestions-title">{t('entityAliases.suggestions.title')}</h2>
-          <p>{t('entityAliases.suggestions.description')}</p>
-        </div>
-
-        {#if suggestionsError}
-          <p class="surface-message surface-message--error" role="alert">{suggestionsError}</p>
-        {/if}
-
-        {#if authoritiesError}
-          <p class="surface-message surface-message--error" role="alert">{authoritiesError}</p>
-          <div>
-            <Button
-              variant="secondary"
-              size="sm"
-              disabled={suggestionsLoading}
-              onclick={() => void loadSuggestions()}
-            >
-              {matchLabel('retry')}
-            </Button>
-          </div>
-        {/if}
-        {#if settingsError}
-          <p class="surface-message surface-message--error" role="alert">{settingsError}</p>
-        {/if}
-        {#if contextFailed}
-          <p class="entity-aliases__note" role="status">{matchLabel('contextError')}</p>
-        {/if}
-
-        {#if suggestionsLoading && !valuesRead}
-          <p class="entity-aliases__note">{t('entityAliases.suggestions.loading')}</p>
-        {:else if !matcher}
-          <!-- The message above says why there are none. -->
-        {:else if visibleSuggestions.length === 0}
-          <p class="entity-aliases__note">{t('entityAliases.suggestions.empty')}</p>
+    <EntitySuggestions
+      {sources}
+      bind:chosen={suggestionKind}
+      error={suggestionsError}
+      retryDisabled={busy || loads > 0}
+      onretry={() => void load()}
+      isOpen={(row) => (row.kind === 'person' ? isOpen(row.suggestion) : typed.isOpen(row))}
+      setOpen={(row, open) =>
+        row.kind === 'person' ? setOpen(row.suggestion, open) : typed.setOpen(row, open)}
+    >
+      {#snippet details(row, index)}
+        {#if row.kind === 'person'}
+          {@render personDetails(row.suggestion, index)}
         {:else}
-          <EntityPagedList
-            kind="suggestions"
-            items={visibleSuggestions}
-            text={({ names }) => names.join(' ')}
-            flagged={({ toReview }) => toReview > 0}
-          >
-            {#snippet children(page)}
-              <ul class="entity-aliases__list entity-aliases__list--suggestions">
-                {#each page as suggestion, index (suggestion.key)}
-                  <li data-testid={`entity-alias-suggestion-${index}`}>
-                    <Disclosure
-                      variant="card"
-                      bind:open={() => isOpen(suggestion), (open) => setOpen(suggestion, open)}
-                    >
-                      {#snippet summary()}
-                        <span class="suggestion__summary">
-                          <span class="suggestion__names">
-                            <span class="suggestion__name">{suggestion.canonical}</span>
-                            <span class="suggestion__preview">{previewOf(suggestion)}</span>
-                          </span>
-                          <span class="suggestion__counts">
-                            {#if suggestion.toReview > 0}
-                              <StatusBadge variant="warning">
-                                {t('entityAliases.suggestions.toReview', {
-                                  count: suggestion.toReview,
-                                })}
-                              </StatusBadge>
-                            {/if}
-                            <span>{countLabel('variants', suggestion.members.length)}</span>
-                            <span>{countLabel('mentions', suggestion.mentions)}</span>
-                          </span>
-                        </span>
-                      {/snippet}
-                      {#if isOpen(suggestion)}
-                        {@render details(suggestion, index)}
-                      {/if}
-                    </Disclosure>
-                  </li>
-                {/each}
-              </ul>
-            {/snippet}
-          </EntityPagedList>
+          <EntityTypedGroup
+            kind={row.kind}
+            group={row.group}
+            guard={typed.guard}
+            {busy}
+            accepting={typed.accepting === row.key}
+            onaccept={(canonical, variants) => void typed.accept(row, canonical, variants)}
+            ondiscard={() => void typed.discardGroup(row)}
+            ondiscardname={(name) => void typed.discardName(row, name)}
+          />
         {/if}
-      </section>
-    </Card>
+      {/snippet}
+    </EntitySuggestions>
   </div>
 
   {#if authorities}
-    <EntityAuthorityExclusions exclusions={authorities.exclusions} apply={applyAuthorities} />
+    <div hidden={kind !== 'person'}>
+      <EntityAuthorityExclusions exclusions={authorities.exclusions} apply={applyAuthorities} />
+    </div>
+  {/if}
+  {#if kind !== 'person'}
+    {#key kind}
+      {@render typedExclusions(kind)}
+    {/key}
   {/if}
 </div>
 
@@ -1092,13 +1160,6 @@
 {/if}
 
 <style>
-  .entity-kind {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: var(--space-4);
-    margin-block-end: var(--space-4);
-  }
-
   .entity-disambiguation,
   .entity-disambiguation__lists {
     display: grid;
@@ -1106,8 +1167,14 @@
     gap: var(--space-4);
   }
 
-  .entity-disambiguation[hidden] {
-    display: none;
+  .entity-disambiguation__errors {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+  }
+
+  .entity-disambiguation__errors p {
+    margin: 0;
   }
 
   /* Side by side when each block keeps a readable width, stacked otherwise. */
@@ -1157,10 +1224,6 @@
     margin: 0;
     padding: 0;
     list-style: none;
-  }
-
-  .entity-aliases__list--suggestions {
-    gap: var(--space-2);
   }
 
   .entity-aliases__row {
@@ -1230,55 +1293,9 @@
 
   /* Takes the width the header leaves without asking for more, so a long name
      wraps in place instead of dropping under the chevron. */
-  .suggestion__summary,
   .suggestion__member-name {
     inline-size: 0;
     min-inline-size: 100%;
-  }
-
-  /* The counts sit beside the name, or under it when it is narrow. */
-  .suggestion__summary {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-1) var(--space-3);
-    padding-block: var(--space-2);
-  }
-
-  .suggestion__names {
-    flex: 1 1 14rem;
-    min-width: 0;
-  }
-
-  .suggestion__name,
-  .suggestion__preview {
-    display: block;
-  }
-
-  .suggestion__name {
-    color: var(--color-text-primary);
-    font-weight: var(--font-weight-semibold);
-    overflow-wrap: anywhere;
-  }
-
-  .suggestion__preview {
-    overflow: hidden;
-    color: var(--color-text-secondary);
-    font-size: var(--font-size-xs);
-    font-weight: var(--font-weight-normal);
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .suggestion__counts {
-    display: inline-flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-1) var(--space-3);
-    color: var(--color-text-secondary);
-    font-size: var(--font-size-xs);
-    font-weight: var(--font-weight-normal);
-    font-variant-numeric: tabular-nums;
   }
 
   .suggestion__details {

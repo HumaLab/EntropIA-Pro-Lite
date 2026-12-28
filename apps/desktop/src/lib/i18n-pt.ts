@@ -3772,7 +3772,7 @@ export const pt: PartialDictionary = {
   'entityAliases.error.generic': 'Não foi possível salvar o alias.',
   'entityAliases.suggestions.title': 'Sugestões',
   'entityAliases.suggestions.description':
-    'Grupos que parecem ser a mesma pessoa (mesmo sobrenome, iniciais, tratamentos). Nada é unido automaticamente: abra um grupo para revisar os nomes, remover os que não pertencem ou adicionar os que faltam e depois aceite-o ou descarte-o.',
+    'Uma única lista com os grupos de todos os tipos de entidade; cada grupo indica o seu. O filtro não altera os aliases salvos nem a categoria dos nomes de referência. Nada é unido automaticamente: abra um grupo, revise os nomes e depois aceite-o ou descarte-o.',
   'entityAliases.suggestions.empty':
     'Nenhuma sugestão no momento: não há grupos de menções semelhantes entre as pessoas do arquivo.',
   'entityAliases.suggestions.loading': 'Procurando sugestões…',
@@ -3826,6 +3826,10 @@ export const pt: PartialDictionary = {
   'entityAliases.kinds.other': 'Outros / sem tipo',
   'entityAliases.kinds.error':
     'Não foi possível ler os tipos: todos os aliases são exibidos. {error}',
+  'entitySuggestions.kinds.label': 'Tipo de entidade das sugestões',
+  'entitySuggestions.kinds.current': '{label}: {kind}',
+  'entitySuggestions.kinds.error': 'Não foi possível carregar as sugestões ({kind}): {error}',
+  'entitySuggestions.kinds.empty': 'Nenhuma sugestão para esta seleção no momento.',
   'entityAuthorities.title': 'Nomes de referência',
   'entityAuthorities.description':
     'Uma lista de nomes canônicos que orienta a busca de variantes. Nada é unido sem a sua aprovação.',

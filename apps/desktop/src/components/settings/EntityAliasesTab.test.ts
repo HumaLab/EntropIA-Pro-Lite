@@ -16,6 +16,7 @@ const {
   upsertMock,
   deleteMock,
   distinctValuesMock,
+  otherValuesMock,
   contextMock,
   checkMergeMock,
   stored,
@@ -25,7 +26,9 @@ const {
   listMock: vi.fn(),
   upsertMock: vi.fn(),
   deleteMock: vi.fn(),
+  /** Names of people; the other types have their own reader. */
   distinctValuesMock: vi.fn(),
+  otherValuesMock: vi.fn(),
   contextMock: vi.fn(),
   checkMergeMock: vi.fn(),
   /** The archive's `app_settings` rows. */
@@ -36,6 +39,7 @@ const {
 
 // Its own reads are covered in EntityAliasKindFilter.test.ts.
 vi.mock('$lib/entity-alias-kinds', () => ({ loadAliasKinds: async () => new Map() }))
+vi.mock('$lib/entity-geo', () => ({ geoEntries: () => [] }))
 vi.mock('$lib/entity-match-context', () => ({ loadMatchContext: contextMock }))
 vi.mock('$lib/entity-typed-store', async (importOriginal) => ({
   ...(await importOriginal<typeof import('$lib/entity-typed-store')>()),
@@ -50,7 +54,10 @@ vi.mock('$lib/settings', async (importOriginal) => ({
 vi.mock('$lib/db', () => ({
   getStore: () => ({
     entityAliases: { list: listMock, upsert: upsertMock, delete: deleteMock },
-    entities: { listDistinctValues: distinctValuesMock },
+    entities: {
+      listDistinctValues: (options: { types: string[] }) =>
+        options.types.includes('person') ? distinctValuesMock(options) : otherValuesMock(options),
+    },
   }),
 }))
 
@@ -83,6 +90,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   listMock.mockResolvedValue(ROWS)
   distinctValuesMock.mockResolvedValue([])
+  otherValuesMock.mockResolvedValue([])
   upsertMock.mockImplementation(
     async ({ alias, canonical }: { alias: string; canonical: string }) =>
       row('a9', alias, canonical)
@@ -1179,7 +1187,9 @@ describe('EntityAliasesTab: scored suggestions', () => {
     expect(settingsSetMock).not.toHaveBeenCalled()
 
     stored.set(ENTITY_AUTHORITIES_SETTING, valid)
-    await fireEvent.click(await screen.findByRole('button', { name: 'Reintentar' }))
+    const retry = await screen.findByRole('button', { name: 'Reintentar' })
+    await waitFor(() => expect(retry).toBeEnabled())
+    await fireEvent.click(retry)
     expect(variantNames(await firstSuggestion())).toEqual(['Crosito'])
     expect(screen.queryByRole('alert')).toBeNull()
   })
@@ -1454,13 +1464,15 @@ describe('EntityAliasesTab: kinds of entity', () => {
         { value: 'YPF', mentions: 1 },
       ],
     }
-    distinctValuesMock.mockImplementation(async ({ types }: { types: string[] }) =>
-      types.flatMap((type) => byType[type] ?? [])
-    )
+    for (const read of [distinctValuesMock, otherValuesMock]) {
+      read.mockImplementation(async ({ types }: { types: string[] }) =>
+        types.flatMap((type) => byType[type] ?? [])
+      )
+    }
   })
 
   function people(): HTMLElement {
-    return document.querySelector<HTMLElement>('.entity-disambiguation')!
+    return screen.getByTestId('entity-person-references')
   }
 
   async function show(kind: string): Promise<void> {
@@ -1482,8 +1494,10 @@ describe('EntityAliasesTab: kinds of entity', () => {
     for (const kind of ['Organizaciones', 'Fechas']) {
       await show(kind)
       expect(people()).toHaveAttribute('hidden')
-      const headings = () => document.querySelectorAll('.typed-tab h2')
-      await waitFor(() => expect(headings()).toHaveLength(3))
+      // Both lists stay, next to the discarded matches of this kind only.
+      const headings = () =>
+        screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent)
+      expect(headings()).toEqual(['Alias de entidades', 'Sugerencias', 'Coincidencias descartadas'])
       expect(repeatedIds()).toEqual([])
     }
 
@@ -1499,7 +1513,7 @@ describe('EntityAliasesTab: kinds of entity', () => {
     await fireEvent.input(field(), { target: { value: 'Beto Crocitto' } })
     await fireEvent.click(within(suggestion).getByRole('button', { name: /^Agregar variante/ }))
     await fireEvent.input(field(), { target: { value: 'Tito' } })
-    expect(within(people()).queryAllByTestId(/^entity-alias-row-/)).toHaveLength(0)
+    expect(screen.queryAllByTestId(/^entity-alias-row-/)).toHaveLength(0)
 
     await show('Organizaciones')
     await fireEvent.click(await screen.findByRole('button', { name: /Y\.P\.F\..*YPF/ }))
@@ -1511,7 +1525,7 @@ describe('EntityAliasesTab: kinds of entity', () => {
     )
 
     await show('Personas')
-    const added = await within(people()).findByTestId('entity-alias-row-n0')
+    const added = await screen.findByTestId('entity-alias-row-n0')
     expect(added).toHaveTextContent('YPF')
     expect(added).toHaveTextContent('Y.P.F.')
     const group = screen.getByTestId('entity-alias-suggestion-0')

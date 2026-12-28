@@ -3,7 +3,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AliasKind } from '$lib/entity-alias-kinds'
 import { locale } from '$lib/i18n'
 import EntityAliasesTab from './EntityAliasesTab.svelte'
-import EntityTypedTab from './EntityTypedTab.svelte'
 
 const mocks = vi.hoisted(() => ({
   list: vi.fn(),
@@ -97,15 +96,19 @@ async function deleteAlias(alias: string): Promise<void> {
   await fireEvent.click(within(dialog).getByRole('button', { name: 'Eliminar' }))
 }
 
-const SCREENS = [
-  ['Personas', () => render(EntityAliasesTab)],
-  ['Lugares', () => render(EntityTypedTab, { kind: 'place' })],
-  ['Fechas', () => render(EntityTypedTab, { kind: 'date' })],
-] as const
+/** There is one list, whatever type the reference names above it are of. */
+describe.each([
+  ['Personas', 0],
+  ['Lugares', 1],
+  ['Fechas', 3],
+])('Type filter of the saved aliases with %s above', (_, position) => {
+  async function open(): Promise<void> {
+    render(EntityAliasesTab)
+    await fireEvent.click(screen.getAllByRole('tab')[position]!)
+  }
 
-describe.each(SCREENS)('Type filter of the saved aliases in %s', (_, open) => {
   async function ready(): Promise<void> {
-    open()
+    await open()
     await waitFor(() => expect(typeSelect()).toBeEnabled())
   }
 
@@ -199,7 +202,7 @@ describe.each(SCREENS)('Type filter of the saved aliases in %s', (_, open) => {
   it('ignores a read that answers after a newer one', async () => {
     const answers: ((kinds: Kinds) => void)[] = []
     mocks.kinds.mockImplementation(() => new Promise<Kinds>((resolve) => answers.push(resolve)))
-    open()
+    await open()
     await waitFor(() => expect(answers).toHaveLength(1))
     expect(typeSelect()).toBeDisabled()
     await deleteAlias('Xyz')
@@ -222,7 +225,7 @@ describe.each(SCREENS)('Type filter of the saved aliases in %s', (_, open) => {
 
   it('shows every alias and says so when the types cannot be read, until a retry', async () => {
     mocks.kinds.mockRejectedValueOnce(new Error('db locked'))
-    open()
+    await open()
     expect(await within(block()).findByText(/No se pudieron leer los tipos/)).toHaveTextContent(
       'db locked'
     )
@@ -252,7 +255,7 @@ describe.each(SCREENS)('Type filter of the saved aliases in %s', (_, open) => {
     ['fr', 'Type d’entité des alias : Tous les types', 'Autres / sans type'],
   ] as const)('is labelled in %s', async (language, name, other) => {
     locale.set(language)
-    open()
+    await open()
     const select = await screen.findByRole('button', { name })
     await waitFor(() => expect(select).toBeEnabled())
     await fireEvent.click(select)
