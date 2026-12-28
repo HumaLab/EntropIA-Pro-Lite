@@ -117,6 +117,81 @@ pub(crate) fn current_revision(
     )
 }
 
+/// Package import keeps the page and its text intact. Run immediately before
+/// changing assets.item_id, under the same write lock. The layout trigger still
+/// owns both aggregates; only a tracked page needs a new destination event.
+pub(crate) fn move_package_page(tx: &Connection, from: &str, to: &str, asset: &str) -> Result<()> {
+    if tx.is_autocommit() {
+        return Err(rusqlite::Error::InvalidQuery);
+    }
+    let tracked: bool = tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name='alias_revision_changes')",
+        [],
+        |r| r.get(0),
+    )?;
+    // Ordinary UPDATE triggers correctly discard provenance on rewrites. Save
+    // only the existing decisions and exact current proofs, never all rows of
+    // a completed stream (later inserts and protected pins can still be stale).
+    let mut proofs = Vec::new();
+    let mut manual = Vec::new();
+    let mut new = 0;
+    if tracked {
+        let old = current_revision(tx, from, Some(asset))?;
+        manual = tx
+            .prepare(
+                "SELECT id FROM triples JOIN alias_manual_triples ON triple_id=id
+                 WHERE item_id=?1 AND asset_id=?2",
+            )?
+            .query_map(params![from, asset], |r| r.get::<_, String>(0))?
+            .collect::<Result<Vec<_>>>()?;
+        proofs = tx
+            .prepare(
+                "SELECT e.stream,e.evidence_id FROM alias_automatic_evidence e
+                 JOIN alias_evidence_revisions r USING(stream,evidence_id)
+                 WHERE e.item_id=?1 AND e.asset_id=?2 AND r.change_id=?3",
+            )?
+            .query_map(params![from, asset, old], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+            })?
+            .collect::<Result<Vec<_>>>()?;
+        if old != 0 {
+            new = tx.query_row(
+                "INSERT INTO alias_revision_changes(item_id,asset_id,source_revision,changed_at,reason)
+                 SELECT ?1,asset_id,source_revision,strftime('%s','now') * 1000,'asset_move'
+                 FROM alias_revision_changes WHERE change_id=?2 RETURNING change_id",
+                params![to, old],
+                |r| r.get::<_, i64>(0),
+            )?;
+        }
+        // Retain source history and carry successful empty runs too. Baseline
+        // zero stays zero: moving legacy text is not a first observed edit.
+        tx.execute(
+            "INSERT INTO alias_revision_completions(item_id,asset_id,change_id,stream,completed_at)
+             SELECT ?1,asset_id,?2,stream,completed_at FROM alias_revision_completions
+             WHERE item_id=?3 AND asset_id=?4 AND change_id=?5",
+            params![to, new, from, asset, old],
+        )?;
+    }
+    tx.execute(
+        "UPDATE entities SET item_id=?1 WHERE item_id=?2 AND asset_id=?3",
+        params![to, from, asset],
+    )?;
+    tx.execute(
+        "UPDATE triples SET item_id=?1 WHERE item_id=?2 AND asset_id=?3",
+        params![to, from, asset],
+    )?;
+    for id in manual {
+        tx.execute("INSERT INTO alias_manual_triples VALUES (?1)", [id])?;
+    }
+    for (stream, id) in proofs {
+        tx.execute(
+            "UPDATE alias_evidence_revisions SET change_id=?1 WHERE stream=?2 AND evidence_id=?3",
+            params![new, stream, id],
+        )?;
+    }
+    Ok(())
+}
+
 /// Legacy jobs already own a transaction and their normal sync policy.
 /// Propagate any error so stale results cannot commit with a fresh proof.
 pub(crate) fn certify(

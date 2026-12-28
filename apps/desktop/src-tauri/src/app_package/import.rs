@@ -1014,165 +1014,180 @@ fn write_update(
 
     begin(conn)?;
     let mut moved: Vec<(PathBuf, PathBuf)> = Vec::new();
-    let written =
-        finish(
-            conn,
-            (|| {
-                let mut page_entries = Vec::new();
-                // Row triggers observe intermediate page order. Move earlier pages
-                // from the front and defer later moves until we can walk backwards.
-                let mut later = Vec::new();
-                for (index, work) in prepared.iter().enumerate() {
-                    match work {
-                        PageWork::Add(page) => {
-                            let current = page.current();
-                            let asset_id = insert_asset(
-                                conn,
-                                &stored.item_id,
-                                &rel_key(current, data_dir)?,
-                                "image",
-                                file_size(current),
-                                index as i64,
-                            )?;
-                            let sha = page
-                                .edited
-                                .as_ref()
-                                .map_or(&page.original_sha256, |(_, sha)| sha);
-                            record_import(
-                                conn,
-                                &asset_id,
-                                context,
-                                json!({"pageId": page.page_id}),
-                                sha,
-                            );
-                            page_entries.push(page_json(page, &asset_id, data_dir)?);
-                        }
-                        PageWork::Keep { page, path_change } => {
-                            let target = index as i64;
-                            let updated = conn
-                                .execute(
-                                    "UPDATE assets SET sort_index = ?1
+    let written = finish(
+        conn,
+        (|| {
+            let mut page_entries = Vec::new();
+            // Row triggers observe intermediate page order. Move earlier pages
+            // from the front and defer later moves until we can walk backwards.
+            let mut later = Vec::new();
+            for (index, work) in prepared.iter().enumerate() {
+                match work {
+                    PageWork::Add(page) => {
+                        let current = page.current();
+                        let asset_id = insert_asset(
+                            conn,
+                            &stored.item_id,
+                            &rel_key(current, data_dir)?,
+                            "image",
+                            file_size(current),
+                            index as i64,
+                        )?;
+                        let sha = page
+                            .edited
+                            .as_ref()
+                            .map_or(&page.original_sha256, |(_, sha)| sha);
+                        record_import(
+                            conn,
+                            &asset_id,
+                            context,
+                            json!({"pageId": page.page_id}),
+                            sha,
+                        );
+                        page_entries.push(page_json(page, &asset_id, data_dir)?);
+                    }
+                    PageWork::Keep { page, path_change } => {
+                        let target = index as i64;
+                        let updated = conn
+                            .execute(
+                                "UPDATE assets SET sort_index = ?1
                                      WHERE id = ?2 AND sort_index >= ?1",
-                                    params![target, page.asset_id],
-                                )
-                                .map_err(|error| error.to_string())?;
-                            if updated == 0 {
-                                later.push((target, &page.asset_id));
-                            }
-                            let mut edited = page.edited_sha256.clone();
-                            if let Some((path, sha)) = path_change {
-                                conn.execute(
-                                    "UPDATE assets SET path = ?1, size = ?2 WHERE id = ?3",
-                                    params![
-                                        rel_key(path, data_dir)?,
-                                        file_size(path) as i64,
-                                        page.asset_id
-                                    ],
-                                )
-                                .map_err(|error| error.to_string())?;
-                                if let Some(sha) = sha {
-                                    record_import(
-                                        conn,
-                                        &page.asset_id,
-                                        context,
-                                        json!({"pageId": page.page_id, "role": "edited"}),
-                                        sha,
-                                    );
-                                }
-                                edited = sha.clone();
-                            }
-                            page_entries.push(json!({
-                                "pageId": page.page_id,
-                                "assetId": page.asset_id,
-                                "originalPath": page.original_path,
-                                "originalSha256": page.original_sha256,
-                                "editedSha256": edited,
-                            }));
+                                params![target, page.asset_id],
+                            )
+                            .map_err(|error| error.to_string())?;
+                        if updated == 0 {
+                            later.push((target, &page.asset_id));
                         }
+                        let mut edited = page.edited_sha256.clone();
+                        if let Some((path, sha)) = path_change {
+                            conn.execute(
+                                "UPDATE assets SET path = ?1, size = ?2 WHERE id = ?3",
+                                params![
+                                    rel_key(path, data_dir)?,
+                                    file_size(path) as i64,
+                                    page.asset_id
+                                ],
+                            )
+                            .map_err(|error| error.to_string())?;
+                            if let Some(sha) = sha {
+                                record_import(
+                                    conn,
+                                    &page.asset_id,
+                                    context,
+                                    json!({"pageId": page.page_id, "role": "edited"}),
+                                    sha,
+                                );
+                            }
+                            edited = sha.clone();
+                        }
+                        page_entries.push(json!({
+                            "pageId": page.page_id,
+                            "assetId": page.asset_id,
+                            "originalPath": page.original_path,
+                            "originalSha256": page.original_sha256,
+                            "editedSha256": edited,
+                        }));
                     }
                 }
-                for (target, asset_id) in later.into_iter().rev() {
-                    conn.execute(
-                        "UPDATE assets SET sort_index = ?1 WHERE id = ?2",
-                        params![target, asset_id],
-                    )
-                    .map_err(|error| error.to_string())?;
-                }
-                if !removed.is_empty() {
-                    let keeper = removed_pages_item(conn, context, stored)?;
-                    let keeper_dir = data_dir
-                        .join("assets")
-                        .join(&stored.collection_id)
-                        .join(&keeper);
-                    std::fs::create_dir_all(&keeper_dir).map_err(|error| error.to_string())?;
-                    let mut next: i64 = conn
+            }
+            for (target, asset_id) in later.into_iter().rev() {
+                conn.execute(
+                    "UPDATE assets SET sort_index = ?1 WHERE id = ?2",
+                    params![target, asset_id],
+                )
+                .map_err(|error| error.to_string())?;
+            }
+            if !removed.is_empty() {
+                let keeper = removed_pages_item(conn, context, stored)?;
+                let keeper_dir = data_dir
+                    .join("assets")
+                    .join(&stored.collection_id)
+                    .join(&keeper);
+                std::fs::create_dir_all(&keeper_dir).map_err(|error| error.to_string())?;
+                let mut next: i64 = conn
                     .query_row(
                         "SELECT COALESCE(MAX(sort_index) + 1, 0) FROM assets WHERE item_id = ?1",
                         [&keeper],
                         |row| row.get(0),
                     )
                     .map_err(|error| error.to_string())?;
-                    for page in &removed {
-                        let current = data_dir.join(current_of(&page.asset_id)?);
-                        let current_name = current.file_name().map(|n| n.to_os_string());
-                        for path in family(&data_dir.join(&page.original_path)) {
-                            let target = keeper_dir.join(path.file_name().unwrap_or_default());
-                            std::fs::rename(&path, &target).map_err(|error| error.to_string())?;
-                            moved.push((path, target));
-                        }
-                        let new_current = keeper_dir.join(current_name.unwrap_or_default());
-                        conn.execute(
+                for page in &removed {
+                    let current = data_dir.join(current_of(&page.asset_id)?);
+                    let current_name = current.file_name().map(|n| n.to_os_string());
+                    for path in family(&data_dir.join(&page.original_path)) {
+                        let target = keeper_dir.join(path.file_name().unwrap_or_default());
+                        std::fs::rename(&path, &target).map_err(|error| error.to_string())?;
+                        moved.push((path, target));
+                    }
+                    let new_current = keeper_dir.join(current_name.unwrap_or_default());
+                    // Relocating local inference must not opt it into sync.
+                    // Keep capture enabled as usual for the asset move itself.
+                    crate::sync::capture::without_sync_capture(conn, || {
+                        crate::alias_revisions::move_package_page(
+                            conn,
+                            &stored.item_id,
+                            &keeper,
+                            &page.asset_id,
+                        )
+                        .map_err(|error| error.to_string())
+                    })?;
+                    conn.execute(
                         "UPDATE assets SET item_id = ?1, path = ?2, sort_index = ?3 WHERE id = ?4",
-                        params![keeper, rel_key(&new_current, data_dir)?, next, page.asset_id],
+                        params![
+                            keeper,
+                            rel_key(&new_current, data_dir)?,
+                            next,
+                            page.asset_id
+                        ],
                     )
                     .map_err(|error| error.to_string())?;
-                        next += 1;
-                    }
-                    crate::nlp::fts::index_item_from_db(conn, &keeper)
-                        .map_err(|error| format!("could not index the item: {error}"))?;
+                    next += 1;
                 }
-                let audio_entry = if str_at(item, "type") == Some("interview") {
-                    let current: String = conn
-                        .query_row(
-                            "SELECT metadata FROM items WHERE id = ?1",
-                            [&stored.item_id],
-                            |row| row.get(0),
-                        )
-                        .map_err(|error| error.to_string())?;
-                    serde_json::from_str::<Value>(&current)
-                        .ok()
-                        .and_then(|v| v[PACKAGE_KEY].get("audio").cloned())
-                } else {
-                    None
-                };
-                let base: Option<String> = conn
+                crate::nlp::fts::index_item_from_db(conn, &keeper)
+                    .map_err(|error| format!("could not index the item: {error}"))?;
+            }
+            let audio_entry = if str_at(item, "type") == Some("interview") {
+                let current: String = conn
                     .query_row(
                         "SELECT metadata FROM items WHERE id = ?1",
                         [&stored.item_id],
                         |row| row.get(0),
                     )
-                    .optional()
                     .map_err(|error| error.to_string())?;
-                let metadata = item_metadata(
-                    base.as_deref(),
-                    item,
-                    package_json(item, context, page_entries, audio_entry),
-                );
-                conn.execute(
-                    "UPDATE items SET title = ?1, metadata = ?2, updated_at = ?3 WHERE id = ?4",
-                    params![
-                        item["metadata"]["title"].as_str().unwrap_or(""),
-                        metadata,
-                        now_ms(),
-                        stored.item_id
-                    ],
+                serde_json::from_str::<Value>(&current)
+                    .ok()
+                    .and_then(|v| v[PACKAGE_KEY].get("audio").cloned())
+            } else {
+                None
+            };
+            let base: Option<String> = conn
+                .query_row(
+                    "SELECT metadata FROM items WHERE id = ?1",
+                    [&stored.item_id],
+                    |row| row.get(0),
                 )
+                .optional()
                 .map_err(|error| error.to_string())?;
-                crate::nlp::fts::index_item_from_db(conn, &stored.item_id)
-                    .map_err(|error| format!("could not index the item: {error}"))?;
-                Ok(())
-            })(),
-        );
+            let metadata = item_metadata(
+                base.as_deref(),
+                item,
+                package_json(item, context, page_entries, audio_entry),
+            );
+            conn.execute(
+                "UPDATE items SET title = ?1, metadata = ?2, updated_at = ?3 WHERE id = ?4",
+                params![
+                    item["metadata"]["title"].as_str().unwrap_or(""),
+                    metadata,
+                    now_ms(),
+                    stored.item_id
+                ],
+            )
+            .map_err(|error| error.to_string())?;
+            crate::nlp::fts::index_item_from_db(conn, &stored.item_id)
+                .map_err(|error| format!("could not index the item: {error}"))?;
+            Ok(())
+        })(),
+    );
     match written {
         Ok(()) => Ok(stored.item_id.clone()),
         Err(error) => {

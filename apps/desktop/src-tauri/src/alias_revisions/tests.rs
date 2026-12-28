@@ -214,6 +214,33 @@ fn moving_a_page_invalidates_both_completed_items() -> Result<()> {
 }
 
 #[test]
+fn keeper_preserves_baseline_proofs_without_scheduling_legacy_text() -> Result<()> {
+    let mut db = Connection::open_in_memory()?;
+    seed(&mut db)?;
+    install(&mut db)?;
+    assert!(publish(
+        &mut db,
+        "i",
+        Some("a"),
+        0,
+        Stream::Entities,
+        |_| Ok(())
+    )?);
+    let tx = db.transaction()?;
+    move_package_page(&tx, "i", "j", "a")?;
+    tx.execute("UPDATE assets SET item_id='j' WHERE id='a'", [])?;
+    tx.commit()?;
+    assert_eq!(current_revision(&db, "j", Some("a"))?, 0);
+    assert_eq!(ids(&db, "current")?, "a");
+    assert_eq!(ids(&db, "unverified")?, "b,ta,tb");
+    assert_eq!(ids(&db, "stale")?, "i,j,ti");
+    let mut queue = refresh::Queue::default();
+    assert!(queue.poll(&db)?.is_empty());
+    assert!(queue.poll(&db)?.iter().all(|job| job.asset.is_none()));
+    Ok(())
+}
+
+#[test]
 fn legacy_survives_install_and_rollback_but_not_a_committed_edit() -> Result<()> {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("archive.sqlite");
