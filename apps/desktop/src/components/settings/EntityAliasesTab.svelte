@@ -208,6 +208,7 @@
   /** One name next to the canonical, with its score against it. */
   interface Member {
     name: string
+    pair: string
     result: MatchScore
     /** Why it is left out of the merge, or null when accepting includes it. */
     leftOut: string | null
@@ -220,6 +221,8 @@
     key: string
     /** Names the archive or the catalogue brought, not typed by hand. */
     detected: string[]
+    detectedKeys: string[]
+    manual: ManualVariants | null
     /** Every name that can be chosen as canonical. */
     names: string[]
     canonical: string
@@ -264,8 +267,8 @@
    * What was typed for a group. A change in the catalogue or the criteria can
    * suggest it under another of its names, so drafts are found by any of them.
    */
-  function manualOf(detected: string[]): ManualVariants | null {
-    const found = detected.flatMap((name) => manualVariants[normalizeEntityAliasKey(name)] ?? [])
+  function manualOf(detectedKeys: string[]): ManualVariants | null {
+    const found = detectedKeys.flatMap((key) => manualVariants[key] ?? [])
     if (found.length < 2) return found[0] ?? null
     return {
       canonical: found[0]!.canonical,
@@ -277,22 +280,26 @@
 
   function toVisible(source: EntityAliasSuggestion): VisibleSuggestion {
     const detected = namesOf(source)
+    const detectedKeys = detected.map(normalizeEntityAliasKey)
     const names = [...detected]
-    for (const name of manualOf(detected)?.names ?? []) {
+    const manual = manualOf(detectedKeys)
+    for (const name of manual?.names ?? []) {
       // It may be detected by itself now: show it once.
       if (!hasName(names, name)) names.push(name)
     }
-    const chosen = detected.flatMap((name) => chosenCanonical[normalizeEntityAliasKey(name)] ?? [])
+    const chosen = detectedKeys.flatMap((key) => chosenCanonical[key] ?? [])
     const canonical = names.find((name) => chosen.includes(name)) ?? source.canonical
     const members = names
       .filter((name) => name !== canonical && !matcher!.isExcluded(name, canonical))
       .map((name) => toMember(name, canonical))
-    settleMembers(members, canonical, detected)
+    settleMembers(members, canonical, new Set(detectedKeys))
     const aliases = members.filter((member) => !member.leftOut).map((member) => member.name)
     const homonyms = matcher!.homonyms(canonical).length
     return {
-      key: normalizeEntityAliasKey(source.canonical),
+      key: detectedKeys[0]!,
       detected,
+      detectedKeys,
+      manual,
       names,
       canonical,
       homonyms,
@@ -310,39 +317,58 @@
     let leftOut: string | null = null
     if (result.veto) leftOut = matchLabel('veto')
     else if (homonyms > 0) leftOut = matchLabel('homonymVariant', { count: homonyms })
-    return { name, result, leftOut, confirmable: false }
+    return { name, pair: pairKey(name, canonical), result, leftOut, confirmable: false }
   }
+
+  // One lookup per group, preserving the order of all previously accepted variants.
+  const aliasesByCanonical = $derived.by(() => {
+    const index = new Map<string, string[]>()
+    for (const { alias, canonical } of aliases) {
+      const key = normalizeEntityAliasKey(canonical)
+      const known = index.get(key)
+      if (known) known.push(alias)
+      else index.set(key, [alias])
+    }
+    return index
+  })
 
   /**
    * Leaves out the names that fit somebody else as well, and those that cannot
    * be the same person as another name merged into the same canonical, now or
    * before. The owner's own choices settle what is only doubtful.
    */
-  function settleMembers(members: Member[], canonical: string, detected: string[]): void {
+  function settleMembers(members: Member[], canonical: string, detected: Set<string>): void {
     const open = members.filter((member) => !member.leftOut)
-    const chosen = open
-      .map((member) => member.name)
-      .filter((name) => !hasName(detected, name) || confirmedPairs.has(pairKey(name, canonical)))
-    const accepted = aliases.filter((row) => hasName([row.canonical], canonical))
-    const settled = [...chosen, ...accepted.map((row) => row.alias)]
-    const all = [...open.map((member) => member.name), ...accepted.map((row) => row.alias)]
+    const chosen = new Set(
+      open
+        .filter(
+          ({ name, pair }) =>
+            !detected.has(normalizeEntityAliasKey(name)) || confirmedPairs.has(pair)
+        )
+        .map(({ name }) => name)
+    )
+    const accepted = aliasesByCanonical.get(normalizeEntityAliasKey(canonical)) ?? []
+    const settled = new Set([...chosen, ...accepted])
+    const all = [...open.map((member) => member.name), ...accepted]
+    const keys = new Map(all.map((name) => [name, normalizeEntityAliasKey(name)]))
 
     for (const member of open) {
       const { name } = member
-      const others = all.filter((other) => !hasName([other], name))
+      const key = keys.get(name)
+      const others = all.filter((other) => keys.get(other) !== key)
       const blockers = others.filter(
-        (other) => settled.includes(other) && matcher!.conflict(name, other) === 'blocked'
+        (other) => settled.has(other) && matcher!.conflict(name, other) === 'blocked'
       )
       if (blockers.length > 0) {
         member.leftOut = matchLabel('conflict', { names: blockers.join(', ') })
         continue
       }
-      if (chosen.includes(name)) continue
+      if (chosen.has(name)) continue
       const rivals = matcher!.rivals(name, canonical)
       // A typed name can disagree on purpose: it does not question the others.
       const conflicts = others.filter(
         (other) =>
-          matcher!.conflict(name, other) && (hasName(detected, other) || !chosen.includes(other))
+          matcher!.conflict(name, other) && (!chosen.has(other) || detected.has(keys.get(other)!))
       )
       member.confirmable = rivals.length > 0 || conflicts.length > 0
       if (conflicts.length > 0) {
@@ -441,12 +467,12 @@
     return errors.filter((failure) => failure !== null)
   })
 
-  function isOpen({ detected }: VisibleSuggestion): boolean {
-    return detected.some((name) => openGroups.has(normalizeEntityAliasKey(name)))
+  function isOpen({ detectedKeys }: VisibleSuggestion): boolean {
+    return detectedKeys.some((key) => openGroups.has(key))
   }
 
-  function setOpen({ key, detected }: VisibleSuggestion, open: boolean): void {
-    for (const name of detected) openGroups.delete(normalizeEntityAliasKey(name))
+  function setOpen({ key, detectedKeys }: VisibleSuggestion, open: boolean): void {
+    for (const old of detectedKeys) openGroups.delete(old)
     if (open) openGroups.add(key)
   }
 
@@ -458,7 +484,7 @@
 
   function updateManual(suggestion: VisibleSuggestion, change: Partial<ManualVariants>): void {
     const { key, detected } = suggestion
-    const current = manualOf(detected) ?? {
+    const current = manualOf(suggestion.detectedKeys) ?? {
       canonical: detected[0]!,
       names: [],
       text: '',
@@ -468,8 +494,8 @@
     manualVariants[key] = { ...current, canonical: detected[0]!, ...change }
   }
 
-  function forgetDrafts({ detected }: VisibleSuggestion): void {
-    for (const name of detected) delete manualVariants[normalizeEntityAliasKey(name)]
+  function forgetDrafts({ detectedKeys }: VisibleSuggestion): void {
+    for (const key of detectedKeys) delete manualVariants[key]
   }
 
   /**
@@ -496,7 +522,7 @@
   async function addManualVariant(suggestion: VisibleSuggestion): Promise<void> {
     if (busy || !matcher) return
     const { canonical, detected } = suggestion
-    const name = (manualOf(detected)?.text ?? '').trim().replace(/\s+/g, ' ')
+    const name = (manualOf(suggestion.detectedKeys)?.text ?? '').trim().replace(/\s+/g, ' ')
     const holder = visibleSuggestions.find((item) =>
       hasName([item.canonical, ...item.members.map((member) => member.name)], name)
     )
@@ -519,7 +545,7 @@
       if (!(await saveMatches(restore))) return
     }
     const isDetected = suggestions.some((item) => hasName(namesOf(item), name))
-    const names = manualOf(detected)?.names ?? []
+    const names = manualOf(suggestion.detectedKeys)?.names ?? []
     updateManual(suggestion, {
       names: isDetected ? names : [...names, name],
       text: '',
@@ -557,7 +583,7 @@
       checked: name === suggestion.canonical,
       onselect: () => {
         // Older choices, made when the group had another key, no longer count.
-        for (const old of suggestion.detected) delete chosenCanonical[normalizeEntityAliasKey(old)]
+        for (const old of suggestion.detectedKeys) delete chosenCanonical[old]
         chosenCanonical[suggestion.key] = name
       },
     }))
@@ -739,7 +765,7 @@
   async function acceptSuggestion(suggestion: VisibleSuggestion): Promise<void> {
     const { canonical, aliases: variants, homonyms } = suggestion
     if (busy || homonyms > 0 || variants.length === 0) return
-    if (manualOf(suggestion.detected)?.text.trim()) {
+    if (manualOf(suggestion.detectedKeys)?.text.trim()) {
       updateManual(suggestion, { error: t('entityAliases.suggestions.manualPending') })
       return
     }
@@ -814,7 +840,7 @@
       if (!(await saveMatches(exclude))) return
       openGroups.delete(normalizeEntityAliasKey(name))
     }
-    const manual = manualOf(detected)
+    const manual = manualOf(suggestion.detectedKeys)
     if (manual) {
       updateManual(suggestion, { names: manual.names.filter((other) => !hasName([other], name)) })
     }
@@ -914,9 +940,11 @@
   </div>
 {/snippet}
 
-{#snippet memberRow(suggestion: VisibleSuggestion, { name, result, leftOut, confirmable }: Member)}
+{#snippet memberRow(
+  suggestion: VisibleSuggestion,
+  { name, pair, result, leftOut, confirmable }: Member
+)}
   {const canonical = $derived(suggestion.canonical)}
-  {const pair = $derived(pairKey(name, canonical))}
   {const score = $derived(Math.round(result.score))}
   <li class="suggestion__member">
     <div class="suggestion__member-main">
@@ -1053,10 +1081,10 @@
           aria-label={t('entityAliases.suggestions.manualAria', {
             canonical: suggestion.canonical,
           })}
-          error={manualOf(suggestion.detected)?.error ?? undefined}
+          error={suggestion.manual?.error ?? undefined}
           disabled={busy}
           bind:value={
-            () => manualOf(suggestion.detected)?.text ?? '',
+            () => suggestion.manual?.text ?? '',
             (text) => updateManual(suggestion, { text, error: null })
           }
         />

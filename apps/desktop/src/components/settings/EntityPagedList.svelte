@@ -6,7 +6,7 @@
   import { ActionIcon, IconButton, PageJump, SearchBar, Select } from '@entropia/ui'
   import type { Snippet } from 'svelte'
   import { t } from '$lib/i18n'
-  import { matchesQuery } from '$lib/text-fold'
+  import { foldText } from '$lib/text-fold'
 
   type Props = {
     /** Names the controls and the filter, so the lists can share a screen. */
@@ -52,12 +52,14 @@
   const filterLabel = $derived(t('entityAliases.list.filter', { list }))
   const chosen = $derived(options.find(({ value }) => value === filter)?.label ?? '')
 
+  // Keep the exact phrase search lazy: no row text until the first nonempty query.
+  const filtered = $derived(
+    filter === 'all' ? items : items.filter((item) => flagged(item) === (filter === 'flagged'))
+  )
+  const folded = $derived(filtered.map((item) => foldText(text(item))))
+  const needle = $derived(foldText(query).trim())
   const matching = $derived(
-    items.filter(
-      (item) =>
-        (filter === 'all' || flagged(item) === (filter === 'flagged')) &&
-        matchesQuery(text(item), query, false)
-    )
+    needle ? filtered.filter((_, index) => folded[index]!.includes(needle)) : filtered
   )
   const pageCount = $derived(Math.max(1, Math.ceil(matching.length / PAGE_SIZE)))
   // Records can go away under the page on screen: it is always one that exists.

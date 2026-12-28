@@ -1104,8 +1104,11 @@ describe('EntityAliasesTab: scored suggestions', () => {
       at('J. Crossitto', 2002)
     )
     distinctValuesMock.mockResolvedValue([])
-    // The first one was accepted before.
-    listMock.mockResolvedValue([row('a7', 'Juan Crossitto', 'Juan Alberto Crossitto')])
+    // Both spellings target the same canonical. The earlier alias must still block.
+    listMock.mockResolvedValue([
+      row('a7', 'Juan Crossitto', 'JUAN  ALBERTO CROSSITTO'),
+      row('a8', 'Juan A. Crossitto', 'Juan Alberto Crossitto'),
+    ])
     render(EntityAliasesTab)
     const suggestion = await firstSuggestion()
     expect(leftOut(suggestion)).toEqual(['J. Crossitto'])
