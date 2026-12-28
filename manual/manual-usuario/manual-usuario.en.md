@@ -711,6 +711,20 @@ In **Laboratory → Aliases**, use **Entity type of the aliases** to filter save
 
 **Suggestions** is a single list with the groups of every entity type, and each group shows its own. In **Entity type of the suggestions**, leave **All types** (the initial option, which can take longer to load) or choose one of the eight: **People**, **Places**, **Organizations**, **Dates**, **Years**, **Months**, **Days** or **Times**. This filter is independent: it does not change the saved aliases filter or the reference category chosen above in **Entity type**. The actions depend on the type of the group: in **People** you can remove names or add variants; in the other types you can **Merge** or **Dismiss** each name separately.
 
+An alias applies to the **variant**, not the **canonical name**. You cannot merge a variant that also occurs under another entity type, as that would change how those other mentions are read. A canonical name already used for both an organization and a place can receive variants specific to the organization. Choosing another canonical name triggers a new check.
+
+**Merge groups that name the same entity.** An acronym and its full name can end up in separate groups. For example, to bring together **CGT** and **Confederación General del Trabajo**:
+
+1. In **Suggestions**, open the organization's group and click **Merge groups**.
+2. In **Search groups**, type `Confederación General del Trabajo`. The search covers every page and only offers groups of the same entity type. Click **Add** on each group that belongs.
+3. Choose a single **Canonical name**, for example **Confederación General del Trabajo**.
+4. Review both lists: **Variants to be merged** and **Pending: not merged**. Pending variants are shown so you can see them, but they are not merged automatically.
+5. Click **Merge variants**. Nothing is saved until then; **Cancel** closes without changes.
+
+> **Do not merge a regional branch into the national body by accident.** Searching for `CGT` can also show **CGT Regional Mar del Plata**, which is a different organization: do not add it or, if it is already among the **Selected groups**, click **Remove**. Read the full name of each group before confirming and, if you are not sure which organization an acronym names, check the documents. Merge the spellings of the regional branch separately, under their own canonical name.
+
+A variant stays pending, for example, if you dismissed that match before, if it belongs to another reference name or, in **Places**, if it names a different place or several places share the name. If no variant that can be merged connects two different groups, there is nothing to confirm. If the archive changed since the preview, nothing is saved and you need to review the selection again. To undo a merge, delete its aliases in **Entity aliases**.
+
 The **Map** tab shows places associated with the document. You can select a marker, adjust the location and save it, or reset it when available. Viewing the map and searching places requires the Internet. Check that each place matches the source.
 
 ### 8.3. Text analysis of a collection

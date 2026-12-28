@@ -208,15 +208,16 @@ describe('EntityTypedTab guards', () => {
     )
   })
 
-  it('blocks the whole group when the canonical name is the ambiguous one', async () => {
-    archive.place = ['Loma Negra S.A.']
+  it('merges into a canonical name that another type started to use meanwhile', async () => {
     await openCompanies()
-    expect(button('Aceptar la sugerencia Loma Negra S.A.')).toBeDisabled()
-    expect(button('Unir LOMA NEGRA SA a Loma Negra S.A.')).toBeDisabled()
+    archive.place = ['Loma Negra S.A.']
+    await click('Aceptar la sugerencia Loma Negra S.A.')
+    await waitFor(() => expect(merges()).toHaveLength(2))
+    expect(merges().map(({ canonical }) => canonical)).toEqual(Array(2).fill('Loma Negra S.A.'))
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
   it.each([
-    ['the canonical name', 'Loma Negra S.A.'],
     ['the first variant', 'LOMA NEGRA SA'],
     ['the last variant', 'Loma Negra S. A.'],
   ])('checks again before writing, and writes nothing if %s became ambiguous', async (_, name) => {

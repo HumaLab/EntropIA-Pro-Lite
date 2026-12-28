@@ -711,6 +711,8 @@ En **Laboratorio → Alias**, usá **Tipo de entidad de los alias** para filtrar
 
 **Sugerencias** es una sola lista con los grupos de todos los tipos de entidad, y cada grupo indica el suyo. En **Tipo de entidad de las sugerencias**, dejá **Todos los tipos** (la opción inicial, que puede demorar más en cargar) o elegí uno de los ocho. Este filtro es independiente: no cambia el de los alias guardados ni la categoría de las referencias.
 
+Los alias se aplican a la **variante**, no al **nombre canónico**. Si una variante también figura como otro tipo de entidad, no podés unirla porque cambiarías la lectura de esas otras menciones. En cambio, un nombre canónico que ya figura como organización y como lugar puede recibir variantes exclusivas de la organización. Si cambiás el nombre canónico, se vuelve a comprobar qué formas se pueden unir.
+
 Arriba, en **Tipo de entidad**, elegí la categoría de las referencias: **Personas**, **Lugares**, **Organizaciones**, **Fechas**, **Años**, **Meses**, **Días** u **Horas**. Esa selección no filtra las sugerencias ni vuelve a extraer entidades de los documentos.
 
 - **Personas:** pulsá **Nombres de referencia**, **Pegar o importar una lista** o **Criterios de coincidencia** para abrir o cerrar cada sección. Las tres empiezan plegadas.
@@ -727,6 +729,18 @@ Para revisar una propuesta en **Sugerencias**:
 1. Abrí el grupo y elegí el **Nombre canónico**. Desplegá el puntaje de una variante para ver qué datos se tuvieron en cuenta.
 2. Revisá los nombres; las acciones dependen del tipo del grupo. En **Personas**, usá **Quitar** para excluir un nombre o **Agregar variante** para incorporar uno que falta; las variantes en **Dudas** no se unen mientras sigan en esa sección. En los demás tipos, podés **Unir** o **Descartar** cada nombre por separado.
 3. Pulsá **Aceptar** para guardar las asociaciones indicadas o **Descartar** para rechazar el grupo. Los descartes se guardan en este dispositivo. Para restaurarlos, elegí arriba la categoría del grupo y abrí **Coincidencias descartadas**.
+
+**Unir grupos que nombran a la misma entidad.** Una sigla y su nombre completo pueden quedar en grupos separados. Por ejemplo, para reunir **CGT** y **Confederación General del Trabajo**:
+
+1. En **Sugerencias**, abrí el grupo de la organización y pulsá **Unir grupos**.
+2. En **Buscar grupos**, escribí `Confederación General del Trabajo`. La búsqueda recorre todas las páginas y solo ofrece grupos del mismo tipo de entidad. Pulsá **Agregar** en cada grupo que corresponda.
+3. Elegí un único **Nombre canónico**, por ejemplo **Confederación General del Trabajo**.
+4. Revisá las dos listas: **Variantes que se van a unir** y **Pendientes: no se unen**. Las pendientes se muestran para que las veas, pero no se unen automáticamente.
+5. Pulsá **Unir variantes**. Hasta entonces no se guarda nada; **Cancelar** cierra sin cambios.
+
+> **No unas una regional con la central por accidente.** Buscar `CGT` también puede mostrar **CGT Regional Mar del Plata**, que es otra organización: no la agregues o, si ya está entre los **Grupos seleccionados**, pulsá **Quitar**. Leé el nombre completo de cada grupo antes de confirmar y, si dudás de qué organización nombra una sigla, comprobalo en los documentos. Las distintas grafías de la regional se unen aparte, con su propio nombre canónico.
+
+Una variante queda pendiente, por ejemplo, si descartaste antes esa coincidencia, si corresponde a otro nombre de referencia o, en **Lugares**, si nombra otro lugar o varios lugares comparten el nombre. Si ninguna variante que se pueda unir conecta dos grupos distintos, no hay nada que confirmar. Si el archivo cambió desde la vista previa, no se guarda nada y tenés que revisar la selección de nuevo. Para deshacer una unión, eliminá sus alias en **Alias de entidades**.
 
 La pestaña **Mapa** muestra lugares asociados al documento. Podés seleccionar un marcador, ajustar la ubicación y guardarla, o restablecerla cuando esté disponible. Ver el mapa y buscar lugares requiere Internet. Comprobá que cada lugar corresponda a la fuente.
 

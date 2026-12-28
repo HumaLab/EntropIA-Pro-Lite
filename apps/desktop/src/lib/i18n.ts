@@ -4032,6 +4032,8 @@ const es = {
     'No se pudo comprobar si estos nombres se usan en otro tipo de entidad, así que no se pueden unir: {error}',
   'entityTyped.collision':
     '«{name}» también figura en el archivo como otro tipo de entidad, y el alias lo cambiaría ahí.',
+  'entityTyped.collisionCanonical':
+    '«{name}» solo figura en el archivo como otro tipo de entidad: la unión llevaría a esa otra entidad. Elegí otro nombre canónico.',
   'entityTyped.nothingToAccept': 'Ninguna variante se puede unir a este nombre canónico.',
   'entityTyped.acceptName': 'Unir',
   'entityTyped.acceptNameAria': 'Unir {name} a {canonical}',
@@ -4058,6 +4060,31 @@ const es = {
   'entityTyped.examples.description':
     'Ejemplos de lo que se lee como lo mismo. Las precisiones no se mezclan: «mayo de 1810» no es «25 de mayo de 1810».',
   'entityTyped.examples.unresolved': 'Sin resolver: se puede leer de más de una forma',
+  'entityGroupMerge.open': 'Unir grupos',
+  'entityGroupMerge.title': 'Unir grupos de entidades',
+  'entityGroupMerge.description':
+    'Buscá otros grupos del mismo tipo que nombren a la misma entidad, sumalos y elegí un solo nombre canónico. Solo se unen las variantes seguras; nada se une hasta que confirmes.',
+  'entityGroupMerge.search': 'Buscar grupos',
+  'entityGroupMerge.selected': 'Grupos seleccionados',
+  'entityGroupMerge.available': 'Grupos disponibles',
+  'entityGroupMerge.canonical': 'Nombre canónico',
+  'entityGroupMerge.eligible': 'Variantes que se van a unir',
+  'entityGroupMerge.pending': 'Pendientes: no se unen',
+  'entityGroupMerge.confirm': 'Unir variantes',
+  'entityGroupMerge.cancel': 'Cancelar',
+  'entityGroupMerge.empty': 'Ningún grupo de este tipo coincide con la búsqueda.',
+  'entityGroupMerge.checking': 'Comprobando qué variantes se pueden unir…',
+  'entityGroupMerge.conflict':
+    'Nombra otro lugar, o varios lugares comparten este nombre: no se une.',
+  'entityGroupMerge.excluded': 'Descartaste esta coincidencia porque no son lo mismo: no se une.',
+  'entityGroupMerge.reference': 'Corresponde a otro nombre de referencia: no se une.',
+  'entityGroupMerge.changed':
+    'El archivo cambió desde la vista previa. No se guardó nada: revisá la selección de nuevo.',
+  'entityGroupMerge.noBridge': 'Ninguna variante que se pueda unir conecta dos grupos distintos.',
+  'entityGroupMerge.success': 'Variantes unidas.',
+  'entityGroupMerge.remove': 'Quitar',
+  'entityGroupMerge.add': 'Agregar',
+  'entityGroupMerge.more': 'Mostrar más',
   'entityMatch.factor.name': 'Nombre',
   'entityMatch.factor.relations': 'Relaciones',
   'entityMatch.factor.time': 'Época',
@@ -8712,6 +8739,8 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
     'Could not check whether these names are used in another entity type, so they cannot be merged: {error}',
   'entityTyped.collision':
     '“{name}” is also in the archive as another entity type, and the alias would change it there.',
+  'entityTyped.collisionCanonical':
+    '“{name}” is in the archive only as another entity type: the merge would lead to that other entity. Choose another canonical name.',
   'entityTyped.nothingToAccept': 'No variant can be merged into this canonical name.',
   'entityTyped.acceptName': 'Merge',
   'entityTyped.acceptNameAria': 'Merge {name} into {canonical}',
@@ -8738,6 +8767,32 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'entityTyped.examples.description':
     'Examples of what is read as the same thing. Precisions are not mixed: “mayo de 1810” is not “25 de mayo de 1810”.',
   'entityTyped.examples.unresolved': 'Unresolved: it can be read in more than one way',
+  'entityGroupMerge.open': 'Merge groups',
+  'entityGroupMerge.title': 'Merge entity groups',
+  'entityGroupMerge.description':
+    'Search for other groups of the same type that name the same entity, add them and choose a single canonical name. Only safe variants are merged; nothing is merged until you confirm.',
+  'entityGroupMerge.search': 'Search groups',
+  'entityGroupMerge.selected': 'Selected groups',
+  'entityGroupMerge.available': 'Available groups',
+  'entityGroupMerge.canonical': 'Canonical name',
+  'entityGroupMerge.eligible': 'Variants to be merged',
+  'entityGroupMerge.pending': 'Pending: not merged',
+  'entityGroupMerge.confirm': 'Merge variants',
+  'entityGroupMerge.cancel': 'Cancel',
+  'entityGroupMerge.empty': 'No group of this type matches the search.',
+  'entityGroupMerge.checking': 'Checking which variants can be merged…',
+  'entityGroupMerge.conflict':
+    'Names a different place, or several places share this name: not merged.',
+  'entityGroupMerge.excluded':
+    'You dismissed this match because they are not the same: not merged.',
+  'entityGroupMerge.reference': 'Belongs to another reference name: not merged.',
+  'entityGroupMerge.changed':
+    'The archive changed since the preview. Nothing was saved: review the selection again.',
+  'entityGroupMerge.noBridge': 'No variant that can be merged connects two different groups.',
+  'entityGroupMerge.success': 'Variants merged.',
+  'entityGroupMerge.remove': 'Remove',
+  'entityGroupMerge.add': 'Add',
+  'entityGroupMerge.more': 'Show more',
   'entityMatch.factor.name': 'Name',
   'entityMatch.factor.relations': 'Relationships',
   'entityMatch.factor.time': 'Period',

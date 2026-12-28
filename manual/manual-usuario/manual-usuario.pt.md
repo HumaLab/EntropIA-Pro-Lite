@@ -711,6 +711,20 @@ Em **Laboratório → Aliases**, use **Tipo de entidade dos aliases** para filtr
 
 **Sugestões** é uma única lista com os grupos de todos os tipos de entidade, e cada grupo indica o seu. Em **Tipo de entidade das sugestões**, deixe **Todos os tipos** (a opção inicial, que pode demorar mais para carregar) ou escolha um dos oito: **Pessoas**, **Lugares**, **Organizações**, **Datas**, **Anos**, **Meses**, **Dias** ou **Horas**. Este filtro é independente: não altera o dos aliases salvos nem a categoria de referência escolhida acima em **Tipo de entidade**. As ações dependem do tipo do grupo: em **Pessoas** você pode remover nomes ou adicionar variantes; nos outros tipos, pode **Unir** ou **Descartar** cada nome separadamente.
 
+O alias se aplica à **variante**, não ao **nome canônico**. Não é possível unir uma variante que também aparece em outro tipo de entidade, pois isso mudaria a leitura dessas outras menções. Um nome canônico já usado para uma organização e um lugar pode receber variantes exclusivas da organização. Ao escolher outro nome canônico, o aplicativo verifica as variantes novamente.
+
+**Unir grupos que nomeiam a mesma entidade.** Uma sigla e seu nome completo podem ficar em grupos separados. Por exemplo, para reunir **CGT** e **Confederación General del Trabajo**:
+
+1. Em **Sugestões**, abra o grupo da organização e clique em **Unir grupos**.
+2. Em **Buscar grupos**, digite `Confederación General del Trabajo`. A busca percorre todas as páginas e só oferece grupos do mesmo tipo de entidade. Clique em **Adicionar** em cada grupo que corresponda.
+3. Escolha um único **Nome canônico**, por exemplo **Confederación General del Trabajo**.
+4. Revise as duas listas: **Variantes que serão unidas** e **Pendentes: não são unidas**. As pendentes são mostradas para que você as veja, mas não são unidas automaticamente.
+5. Clique em **Unir variantes**. Até então nada é salvo; **Cancelar** fecha sem alterações.
+
+> **Não una uma regional à central por acidente.** Buscar `CGT` também pode mostrar **CGT Regional Mar del Plata**, que é outra organização: não a adicione ou, se ela já estiver entre os **Grupos selecionados**, clique em **Remover**. Leia o nome completo de cada grupo antes de confirmar e, se tiver dúvida sobre qual organização uma sigla nomeia, confira nos documentos. As diferentes grafias da regional são unidas à parte, com seu próprio nome canônico.
+
+Uma variante fica pendente, por exemplo, se você já descartou essa correspondência, se ela corresponde a outro nome de referência ou, em **Lugares**, se nomeia outro lugar ou vários lugares têm o mesmo nome. Se nenhuma variante que possa ser unida conectar dois grupos diferentes, não há nada para confirmar. Se o arquivo mudou desde a pré-visualização, nada é salvo e você precisa revisar a seleção novamente. Para desfazer uma união, exclua seus aliases em **Aliases de entidades**.
+
 A aba **Mapa** mostra lugares associados ao documento. Você pode selecionar um marcador, ajustar a localização e salvá-la, ou restaurá-la quando disponível. Ver o mapa e buscar lugares requer internet. Confira se cada lugar corresponde à fonte.
 
 ### 8.3. Análise de texto de uma coleção

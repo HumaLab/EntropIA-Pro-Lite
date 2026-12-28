@@ -3921,6 +3921,8 @@ export const pt: PartialDictionary = {
     'Não foi possível verificar se estes nomes são usados em outro tipo de entidade, por isso não podem ser unidos: {error}',
   'entityTyped.collision':
     '“{name}” também aparece no arquivo como outro tipo de entidade, e o alias o alteraria ali.',
+  'entityTyped.collisionCanonical':
+    '“{name}” só aparece no arquivo como outro tipo de entidade: a união levaria a essa outra entidade. Escolha outro nome canônico.',
   'entityTyped.nothingToAccept': 'Nenhuma variante pode ser unida a este nome canônico.',
   'entityTyped.acceptName': 'Unir',
   'entityTyped.acceptNameAria': 'Unir {name} a {canonical}',
@@ -3947,6 +3949,32 @@ export const pt: PartialDictionary = {
   'entityTyped.examples.description':
     'Exemplos do que é lido como a mesma coisa. As precisões não se misturam: “mayo de 1810” não é “25 de mayo de 1810”.',
   'entityTyped.examples.unresolved': 'Sem resolver: pode ser lido de mais de uma forma',
+  'entityGroupMerge.open': 'Unir grupos',
+  'entityGroupMerge.title': 'Unir grupos de entidades',
+  'entityGroupMerge.description':
+    'Busque outros grupos do mesmo tipo que nomeiem a mesma entidade, adicione-os e escolha um único nome canônico. Só as variantes seguras são unidas; nada é unido até você confirmar.',
+  'entityGroupMerge.search': 'Buscar grupos',
+  'entityGroupMerge.selected': 'Grupos selecionados',
+  'entityGroupMerge.available': 'Grupos disponíveis',
+  'entityGroupMerge.canonical': 'Nome canônico',
+  'entityGroupMerge.eligible': 'Variantes que serão unidas',
+  'entityGroupMerge.pending': 'Pendentes: não são unidas',
+  'entityGroupMerge.confirm': 'Unir variantes',
+  'entityGroupMerge.cancel': 'Cancelar',
+  'entityGroupMerge.empty': 'Nenhum grupo deste tipo corresponde à busca.',
+  'entityGroupMerge.checking': 'Verificando quais variantes podem ser unidas…',
+  'entityGroupMerge.conflict': 'Nomeia outro lugar, ou vários lugares têm este nome: não é unida.',
+  'entityGroupMerge.excluded':
+    'Você descartou esta correspondência porque não são a mesma coisa: não é unida.',
+  'entityGroupMerge.reference': 'Corresponde a outro nome de referência: não é unida.',
+  'entityGroupMerge.changed':
+    'O arquivo mudou desde a pré-visualização. Nada foi salvo: revise a seleção novamente.',
+  'entityGroupMerge.noBridge':
+    'Nenhuma variante que possa ser unida conecta dois grupos diferentes.',
+  'entityGroupMerge.success': 'Variantes unidas.',
+  'entityGroupMerge.remove': 'Remover',
+  'entityGroupMerge.add': 'Adicionar',
+  'entityGroupMerge.more': 'Mostrar mais',
   'entityMatch.factor.name': 'Nome',
   'entityMatch.factor.relations': 'Relações',
   'entityMatch.factor.time': 'Época',

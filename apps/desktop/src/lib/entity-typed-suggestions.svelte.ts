@@ -14,6 +14,13 @@ import type { EntityAliasSuggestion } from './entity-alias-suggestions'
 import { excludeGroup, excludePair, type AuthorityState } from './entity-authorities'
 // Only the type: the reference data is loaded on demand.
 import type { GeoEntry } from './entity-geo'
+import {
+  loadMergeSnapshot,
+  planMerge,
+  samePlan,
+  type MergeKind,
+  type MergePlan,
+} from './entity-group-merge'
 import { matchLabel } from './entity-match-labels'
 import type { SuggestionRow } from './entity-suggestion-list'
 import { typedSuggestions, type TypedKind } from './entity-typed-match'
@@ -23,7 +30,13 @@ import {
   loadTypedValues,
   updateTypedState,
 } from './entity-typed-store'
-import { createAliasGuard, ENTITY_VIEW_KINDS, isTemporalKind, messageOf } from './entity-typed-ui'
+import {
+  createAliasGuard,
+  ENTITY_VIEW_KINDS,
+  isTemporalKind,
+  messageOf,
+  type AliasGuard,
+} from './entity-typed-ui'
 import { t } from './i18n'
 
 export const TYPED_KINDS = ENTITY_VIEW_KINDS.filter((kind) => kind !== 'person')
@@ -59,7 +72,7 @@ export function createTypedSuggestions(host: TypedSuggestionsHost) {
   /** The array of the module itself: the matcher indexes it by identity. */
   let geo = $state.raw<readonly GeoEntry[] | null>(null)
   let geoError = $state<string | null>(null)
-  /** Key of the group being merged. */
+  /** Key of the group being merged, or of the merge of several. */
   let accepting = $state<string | null>(null)
   let discarding = $state(false)
   const open = new SvelteSet<string>()
@@ -158,7 +171,8 @@ export function createTypedSuggestions(host: TypedSuggestionsHost) {
 
   /**
    * Merges the given variants, checked again over what the archive holds now:
-   * a name another type uses, or an alias created meanwhile, stops all of it.
+   * a variant another type uses, a canonical name only another type has, or an
+   * alias created meanwhile, stops all of it.
    */
   async function accept(
     { key, kind }: TypedSuggestionRow,
@@ -166,28 +180,60 @@ export function createTypedSuggestions(host: TypedSuggestionsHost) {
     variants: string[]
   ): Promise<void> {
     if (host.busy()) return
+    const problem = await write(key, kind, canonical, variants, async () => {
+      if (!(await checkTypedMerge(kind, canonical, variants))) return matchLabel('crossType')
+      const fresh = createAliasGuard(await getStore().entityAliases.list())
+      let refusal = fresh.canonicalProblem(canonical)
+      for (const name of variants) refusal ??= fresh.variantProblem(name, canonical)
+      return refusal ?? fresh
+    })
+    if (problem) host.report(problem)
+  }
+
+  /**
+   * Merges several groups exactly as `plan` showed it. The archive is read and
+   * the plan made again first: any difference, and nothing is written. Answers
+   * why it was refused, or null once saved.
+   */
+  async function mergeGroups(
+    kind: MergeKind,
+    plan: MergePlan,
+    selected: ReadonlySet<string>
+  ): Promise<string | null> {
+    if (host.busy()) return t('entityGroupMerge.changed')
+    if (!plan.bridges) return t('entityGroupMerge.noBridge')
+    return write(`merge\n${kind}`, kind, plan.canonical, plan.eligible, async () => {
+      const snapshot = await loadMergeSnapshot(kind)
+      const now = planMerge(snapshot, selected, plan.canonical)
+      return now && samePlan(now, plan) ? snapshot.guard : t('entityGroupMerge.changed')
+    })
+  }
+
+  /**
+   * One alias per variant, once `check` allows them all over what it just read.
+   * Answers why it stopped, or null.
+   */
+  async function write(
+    key: string,
+    kind: TypedKind,
+    canonical: string,
+    variants: readonly string[],
+    check: () => Promise<AliasGuard | string>
+  ): Promise<string | null> {
     accepting = key
     host.report(null)
     let current = variants[0] ?? canonical
     try {
-      if (!(await checkTypedMerge(kind, [canonical, ...variants]))) {
-        host.report(matchLabel('crossType'))
-        return
-      }
-      const fresh = createAliasGuard(await getStore().entityAliases.list())
-      let problem = fresh.canonicalProblem(canonical)
-      for (const name of variants) problem ??= fresh.variantProblem(name, canonical)
-      if (problem) {
-        host.report(problem)
-        return
-      }
+      const fresh = await check()
+      if (typeof fresh === 'string') return fresh
       for (const name of variants) {
         current = name
         if (fresh.isMerged(name, canonical)) continue
         await getStore().entityAliases.upsert({ alias: name, canonical })
       }
+      return null
     } catch (failure) {
-      host.report(describeEntityAliasError(failure, current, canonical, t))
+      return describeEntityAliasError(failure, current, canonical, t)
     } finally {
       // Also after a failure: some variants may have been saved, or have changed.
       await refreshEntityAliases()
@@ -253,6 +299,7 @@ export function createTypedSuggestions(host: TypedSuggestionsHost) {
     load,
     apply,
     accept,
+    mergeGroups,
     discardGroup: ({ kind, names }: TypedSuggestionRow) =>
       discard(kind, (state) => excludeGroup(state, [...names]).state),
     /** Against each other name of the group, so it cannot come back under another. */
