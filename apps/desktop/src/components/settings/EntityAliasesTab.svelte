@@ -84,7 +84,7 @@
     TYPED_KINDS,
     type TypedSuggestionRow,
   } from '$lib/entity-typed-suggestions.svelte'
-  import { messageOf, type EntityViewKind } from '$lib/entity-typed-ui'
+  import { ENTITY_VIEW_KINDS, messageOf, type EntityViewKind } from '$lib/entity-typed-ui'
   import { t } from '$lib/i18n'
   import EntityAliasKindFilter from './EntityAliasKindFilter.svelte'
   import EntityAliasRevisions from './EntityAliasRevisions.svelte'
@@ -362,19 +362,25 @@
     return names.some((other) => normalizeEntityAliasKey(other) === nameKey)
   }
 
-  /** Names an alias can lead to, for the kind shown: the owner's and the catalogue's. */
-  const referenceKeys = $derived.by(() => {
-    const state = kind === 'person' ? authorities : typed.stateOf(kind)
-    const geo = kind === 'place' ? typed.geo : null
-    return new Set(
-      [...(state?.authorities ?? []), ...(geo ?? [])].map(({ name }) =>
-        normalizeEntityAliasKey(name)
+  /** The saved list has its own type filter, independent of the reference editor. */
+  const referenceKeys = $derived(
+    ENTITY_VIEW_KINDS.map((type) => {
+      const state = type === 'person' ? authorities : typed.stateOf(type)
+      const geo = type === 'place' ? typed.geo : null
+      const keys = new Set(
+        [...(state?.authorities ?? []), ...(geo ?? [])].map(({ name }) =>
+          normalizeEntityAliasKey(name)
+        )
       )
-    )
-  })
+      return { type, keys }
+    })
+  )
 
-  function hasReference({ canonical }: EntityAlias): boolean {
-    return referenceKeys.has(normalizeEntityAliasKey(canonical))
+  function hasReference({ canonical }: EntityAlias, type: string): boolean {
+    const key = normalizeEntityAliasKey(canonical)
+    return referenceKeys.some(
+      (entry) => (type === 'all' || entry.type === type) && entry.keys.has(key)
+    )
   }
 
   interface PersonRow extends SuggestionRow {
@@ -1193,7 +1199,7 @@
                 items={rows}
                 resetKey={type}
                 text={({ alias, canonical }) => `${alias} ${canonical}`}
-                flagged={hasReference}
+                flagged={(row) => hasReference(row, type)}
               >
                 {#snippet children(page)}
                   <ul class="entity-aliases__list">
