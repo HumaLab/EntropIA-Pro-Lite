@@ -713,6 +713,15 @@ Dans **Laboratoire → Alias**, utilisez **Type d’entité des alias** pour fil
 
 Un alias s’applique à la **variante**, pas au **nom canonique**. Une variante qui désigne aussi un autre type d’entité ne peut pas être fusionnée, car cela modifierait la lecture des autres mentions. Un nom canonique déjà utilisé pour une organisation et un lieu peut recevoir des variantes propres à l’organisation. Le choix d’un autre nom canonique déclenche une nouvelle vérification.
 
+**Vérifier un sigle possible.** Dans **Organisations**, une ligne marquée **Sigle possible** dans **Suggestions** propose qu’un sigle et un nom complet désignent la même organisation, par exemple **CGT** et **Confederación General del Trabajo**. Elle n’apparaît que si les initiales concordent et si les deux noms partagent aussi des documents ou des entités liées.
+
+1. Dans le champ de recherche de **Suggestions**, saisissez le sigle ou le nom complet : l’un comme l’autre permet de trouver la ligne.
+2. Examinez les éléments : initiales concordantes, documents partagés, entités liées en commun, périodes et autres significations possibles. Le score est un repère, pas une probabilité.
+3. Vérifiez dans les documents qu’il s’agit de la même organisation. Un même sigle peut en désigner plusieurs.
+4. Cliquez sur **Vérifier la fusion** pour ouvrir la même boîte de dialogue **Fusionner des groupes**, expliquée ci-dessous, ou sur **Écarter le rapprochement** si ce n’est pas le cas.
+
+Rien n’est fusionné automatiquement : l’enregistrement n’a lieu que lorsque vous confirmez dans cette boîte de dialogue. **Aucune période à comparer** est une information neutre : elle n’augmente ni ne diminue le score.
+
 **Fusionner des groupes qui désignent la même entité.** Un sigle et son nom complet peuvent se trouver dans des groupes séparés. Par exemple, pour réunir **CGT** et **Confederación General del Trabajo** :
 
 1. Dans **Suggestions**, ouvrez le groupe de l’organisation et cliquez sur **Fusionner des groupes**.

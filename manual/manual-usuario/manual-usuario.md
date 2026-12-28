@@ -730,6 +730,15 @@ Para revisar una propuesta en **Sugerencias**:
 2. Revisá los nombres; las acciones dependen del tipo del grupo. En **Personas**, usá **Quitar** para excluir un nombre o **Agregar variante** para incorporar uno que falta; las variantes en **Dudas** no se unen mientras sigan en esa sección. En los demás tipos, podés **Unir** o **Descartar** cada nombre por separado.
 3. Pulsá **Aceptar** para guardar las asociaciones indicadas o **Descartar** para rechazar el grupo. Los descartes se guardan en este dispositivo. Para restaurarlos, elegí arriba la categoría del grupo y abrí **Coincidencias descartadas**.
 
+**Revisar una posible sigla.** En **Organizaciones**, una fila marcada **Posible sigla** dentro de **Sugerencias** propone que una sigla y un nombre completo son la misma organización, por ejemplo **CGT** y **Confederación General del Trabajo**. Solo aparece si coinciden las iniciales y, además, los dos nombres comparten documentos o entidades relacionadas.
+
+1. En el buscador de **Sugerencias**, escribí la sigla o el nombre completo: con cualquiera de los dos encontrás la fila.
+2. Revisá los datos: iniciales coincidentes, documentos compartidos, entidades relacionadas en común, períodos y otros significados posibles. El puntaje es una guía, no una probabilidad.
+3. Comprobá en los documentos que se trata de la misma organización. Una misma sigla puede nombrar a varias.
+4. Pulsá **Revisar unión** para abrir el mismo diálogo de **Unir grupos**, que se explica abajo, o **Descartar coincidencia** si no corresponde.
+
+Nada se une automáticamente: solo se guarda cuando confirmás en ese diálogo. **Sin períodos para comparar** es un dato neutro: no suma ni resta puntaje.
+
 **Unir grupos que nombran a la misma entidad.** Una sigla y su nombre completo pueden quedar en grupos separados. Por ejemplo, para reunir **CGT** y **Confederación General del Trabajo**:
 
 1. En **Sugerencias**, abrí el grupo de la organización y pulsá **Unir grupos**.

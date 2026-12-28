@@ -713,6 +713,15 @@ Em **Laboratório → Aliases**, use **Tipo de entidade dos aliases** para filtr
 
 O alias se aplica à **variante**, não ao **nome canônico**. Não é possível unir uma variante que também aparece em outro tipo de entidade, pois isso mudaria a leitura dessas outras menções. Um nome canônico já usado para uma organização e um lugar pode receber variantes exclusivas da organização. Ao escolher outro nome canônico, o aplicativo verifica as variantes novamente.
 
+**Revisar uma possível sigla.** Em **Organizações**, uma linha marcada **Possível sigla** dentro de **Sugestões** propõe que uma sigla e um nome completo são a mesma organização, por exemplo **CGT** e **Confederación General del Trabajo**. Ela só aparece se as iniciais coincidem e, além disso, os dois nomes compartilham documentos ou entidades relacionadas.
+
+1. No campo de busca de **Sugestões**, digite a sigla ou o nome completo: com qualquer um dos dois você encontra a linha.
+2. Revise os dados: iniciais coincidentes, documentos compartilhados, entidades relacionadas em comum, períodos e outros significados possíveis. A pontuação é um guia, não uma probabilidade.
+3. Confira nos documentos se é a mesma organização. Uma mesma sigla pode nomear várias.
+4. Clique em **Revisar união** para abrir o mesmo diálogo de **Unir grupos**, explicado abaixo, ou em **Descartar correspondência** se não for o caso.
+
+Nada é unido automaticamente: só é salvo quando você confirma nesse diálogo. **Sem períodos para comparar** é um dado neutro: não aumenta nem diminui a pontuação.
+
 **Unir grupos que nomeiam a mesma entidade.** Uma sigla e seu nome completo podem ficar em grupos separados. Por exemplo, para reunir **CGT** e **Confederación General del Trabajo**:
 
 1. Em **Sugestões**, abra o grupo da organização e clique em **Unir grupos**.

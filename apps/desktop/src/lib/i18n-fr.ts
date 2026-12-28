@@ -3984,7 +3984,7 @@ export const fr: PartialDictionary = {
   'entityTyped.suggestions.place':
     'Noms qui semblent désigner le même lieu, d’après vos noms de référence et le catalogue GeoNames. Rien n’est fusionné sans votre accord.',
   'entityTyped.suggestions.organization':
-    'Noms qui semblent désigner la même organisation, écrite avec d’autres accents, points ou abréviations. Rien n’est fusionné sans votre accord.',
+    'Noms qui semblent désigner la même organisation : écrite avec d’autres accents, points ou abréviations, ou comme sigle possible d’un nom complet. Rien n’est fusionné sans votre accord.',
   'entityTyped.suggestions.temporal':
     'Différentes façons d’écrire la même chose, avec la même précision. Les formes ambiguës ne sont pas suggérées. Rien n’est fusionné sans votre accord.',
   'entityTyped.suggestions.empty': 'Aucune suggestion pour ce type d’entité pour l’instant.',
@@ -4086,6 +4086,24 @@ export const fr: PartialDictionary = {
     'Les noms désignent des personnes différentes, donc le contexte partagé n’ajoute rien.',
   'entityMatch.explain.belowMinimum': 'En dessous du score minimum que vous avez défini.',
   'entityMatch.explain.missingNote': 'L’absence de données ne compte pas contre le rapprochement.',
+  'entityAcronym.badge': 'Sigle possible',
+  'entityAcronym.score': 'Score : {score}/100',
+  'entityAcronym.description':
+    'Le score est un repère pour classer les propositions, pas une probabilité. Vérifiez dans les documents que les deux noms désignent la même organisation : rien n’est fusionné automatiquement.',
+  'entityAcronym.initials': 'Initiales concordantes : {count}',
+  'entityAcronym.documents': 'Documents partagés : {count}',
+  'entityAcronym.relations': 'Entités liées en commun : {count}',
+  'entityAcronym.chronology': 'Périodes compatibles',
+  'entityAcronym.unknown': 'Aucune période à comparer',
+  'entityAcronym.competition': 'Autres significations possibles : {count}',
+  'entityAcronym.alternatives': 'Peut aussi signifier : {names}',
+  'entityAcronym.reference':
+    'Les deux sont des noms de référence. Vérifiez les références avant de les fusionner.',
+  'entityGroupMerge.partial':
+    'Déjà enregistré : {names}. Vérifiez les alias enregistrés avant de réessayer.',
+  'entityAcronym.review': 'Vérifier la fusion',
+  'entityAcronym.error': 'Impossible de consulter les sigles. {error}',
+  'entityAcronym.discard': 'Écarter le rapprochement',
   'navegador.title': 'Navigateur',
   'navegador.address': 'Adresse',
   'navegador.addressPlaceholder': 'Saisissez une adresse ou recherchez sur le web',

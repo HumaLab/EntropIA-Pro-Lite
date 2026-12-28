@@ -51,9 +51,20 @@
     updateAuthorityState,
     type AuthorityState,
   } from '$lib/entity-authorities'
+  import {
+    readDistinctValues,
+    shareDistinctReads,
+    shareRead,
+    type DistinctReader,
+  } from '$lib/entity-distinct'
   import { isMergeKind, type MergeKind } from '$lib/entity-group-merge'
   import { createEntityMatcher } from '$lib/entity-match-candidates'
-  import { loadMatchContext, type MatchContextProfile } from '$lib/entity-match-context'
+  import {
+    loadDistinctTriples,
+    loadMatchContext,
+    type MatchContextProfile,
+    type MatchContextReads,
+  } from '$lib/entity-match-context'
   import { matchLabel } from '$lib/entity-match-labels'
   import {
     DEFAULT_MATCH_SETTINGS,
@@ -74,6 +85,9 @@
   import EntityAliasKindFilter from './EntityAliasKindFilter.svelte'
   import EntityAuthorityExclusions from './EntityAuthorityExclusions.svelte'
   import EntityAuthorityPanel from './EntityAuthorityPanel.svelte'
+  import type { AcronymRow } from '$lib/organization-acronym-rows'
+  import { organizationSuggestions, rejectExpansion } from '$lib/organization-suggestions.svelte'
+  import EntityAcronym from './EntityAcronym.svelte'
   import EntityGroupMerge from './EntityGroupMerge.svelte'
   import EntityMatchExplanation from './EntityMatchExplanation.svelte'
   import EntityPagedList from './EntityPagedList.svelte'
@@ -113,19 +127,23 @@
   /** Last read of the aliases and of people, so an older answer never replaces it. */
   let lastAliasRead = 0
   let lastPeopleRead = 0
+  /** The reads of the load that brought `aliases`, until their types are read. */
+  let aliasReads: DistinctReader | undefined
   /** Why the last change to a suggestion was refused. */
   let suggestionsError = $state<string | null>(null)
   let acceptingKey = $state<string | null>(null)
   /** A discarded or restored match is being saved. */
   let savingMatch = $state(false)
   /** The group whose merge with others is being prepared. */
-  let merging = $state.raw<{ kind: MergeKind; name: string } | null>(null)
+  let merging = $state.raw<{ kind: MergeKind; name: string; related?: readonly string[] } | null>(
+    null
+  )
   /** The last change was a merge of several groups. */
   let groupsMerged = $state(false)
   const typed = createTypedSuggestions({
     aliases: () => (aliasesRead ? aliases : null),
     busy: () => busy,
-    reloadAliases: loadAliases,
+    reloadAliases: () => loadAliases(),
     report: (problem) => {
       suggestionsError = problem
       groupsMerged = false
@@ -375,8 +393,14 @@
     ],
   })
 
-  const sources = $derived<SuggestionSource<PersonRow | TypedSuggestionRow>[]>([
+  const initials = organizationSuggestions(
+    () => (aliasesRead ? aliases : null),
+    () => typed.stateOf('organization'),
+    () => typed.organizations
+  )
+  const sources = $derived<SuggestionSource<PersonRow | TypedSuggestionRow | AcronymRow>[]>([
     personSource,
+    initials.source,
     ...TYPED_KINDS.map((typedKind) => ({
       kind: typedKind,
       rows: typed.rows(typedKind),
@@ -524,20 +548,44 @@
       .sort((a, b) => a.canonical.localeCompare(b.canonical) || a.alias.localeCompare(b.alias))
   )
 
+  /**
+   * What the first load reads once for everyone who needs it. It is handed from
+   * one function to the next and never kept for a later load, a retry or a check
+   * before a write: those read the archive as it is then.
+   */
+  function shareFirstReads(): Required<MatchContextReads> {
+    return {
+      distinct: shareDistinctReads(),
+      triples: shareRead(() => loadDistinctTriples()),
+    }
+  }
+
+  /** The types of the aliases take the shared reads once; a retry gets none. */
+  function takeAliasReads(): DistinctReader | undefined {
+    const reads = aliasReads
+    aliasReads = undefined
+    return reads
+  }
+
   /** Reads everything again, keeping what is on screen meanwhile. */
-  async function load(): Promise<void> {
+  async function load(reads?: MatchContextReads): Promise<void> {
+    initials.start(reads?.triples)
     loads += 1
     suggestionsError = null
-    await Promise.all([loadAliases(), loadPeople(), typed.load()])
+    await Promise.all([
+      loadAliases(reads?.distinct),
+      loadPeople(reads),
+      typed.load(undefined, reads?.distinct),
+    ])
     loads -= 1
   }
 
-  async function loadAliases(): Promise<void> {
+  async function loadAliases(distinct?: DistinctReader): Promise<void> {
     const read = ++lastAliasRead
     try {
       const next = await getStore().entityAliases.list()
       if (read !== lastAliasRead) return
-      adoptAliases(next)
+      adoptAliases(next, distinct)
     } catch (failure) {
       if (read !== lastAliasRead) return
       aliasesRead = false
@@ -546,8 +594,9 @@
   }
 
   /** Takes the list just read; any read still under way is older. */
-  function adoptAliases(next: EntityAlias[]): void {
+  function adoptAliases(next: EntityAlias[], distinct?: DistinctReader): void {
     lastAliasRead += 1
+    aliasReads = distinct
     aliases = next
     aliasesRead = true
     loadError = null
@@ -559,12 +608,13 @@
    * once: from then on this tab holds what was last saved, which a late read must
    * not replace.
    */
-  async function loadPeople(): Promise<void> {
+  async function loadPeople(reads: MatchContextReads = {}): Promise<void> {
+    const { distinct = readDistinctValues } = reads
     const read = ++lastPeopleRead
     try {
       const [nextValues, nextContext] = await Promise.all([
-        getStore().entities.listDistinctValues({ types: ['person'] }),
-        loadMatchContext().catch(() => null),
+        distinct(['person']),
+        loadMatchContext(reads).catch(() => null),
         authorities ? undefined : loadAuthorities(),
         settings && !settingsError ? undefined : loadSettings(),
       ])
@@ -753,7 +803,7 @@
   }
 
   onMount(() => {
-    void load()
+    void load(shareFirstReads())
   })
 </script>
 
@@ -1036,7 +1086,7 @@
         {:else if sorted.length === 0}
           <p class="entity-aliases__note">{t('entityAliases.empty')}</p>
         {:else}
-          <EntityAliasKindFilter rows={sorted}>
+          <EntityAliasKindFilter rows={sorted} takeReads={takeAliasReads}>
             {#snippet children(rows, type)}
               <EntityPagedList
                 kind="aliases"
@@ -1130,6 +1180,21 @@
       {#snippet details(row, index)}
         {#if row.kind === 'person'}
           {@render personDetails(row.suggestion, index)}
+        {:else if 'acronym' in row}
+          <EntityAcronym
+            candidate={row.acronym}
+            {busy}
+            onreview={() => {
+              groupsMerged = false
+              merging = {
+                kind: 'organization',
+                name: row.acronym.canonical,
+                related: row.acronym.variants,
+              }
+            }}
+            ondiscard={() =>
+              void typed.discard('organization', (state) => rejectExpansion(state, row.acronym))}
+          />
         {:else}
           {const mergeKind = $derived(isMergeKind(row.kind) ? row.kind : null)}
           <EntityTypedGroup
@@ -1169,6 +1234,7 @@
   <EntityGroupMerge
     kind={merging.kind}
     start={merging.name}
+    related={merging.related}
     {typed}
     {busy}
     onclose={(saved) => {

@@ -12,6 +12,7 @@ import { getStore } from './db'
 import { describeEntityAliasError, refreshEntityAliases } from './entity-aliases'
 import type { EntityAliasSuggestion } from './entity-alias-suggestions'
 import { excludeGroup, excludePair, type AuthorityState } from './entity-authorities'
+import type { DistinctReader } from './entity-distinct'
 // Only the type: the reference data is loaded on demand.
 import type { GeoEntry } from './entity-geo'
 import {
@@ -115,20 +116,26 @@ export function createTypedSuggestions(host: TypedSuggestionsHost) {
     }
   }
 
-  /** Reads these kinds again, keeping what is on screen meanwhile. Never rejects. */
-  async function load(kinds: readonly TypedKind[] = TYPED_KINDS): Promise<void> {
+  /**
+   * Reads these kinds again, keeping what is on screen meanwhile. Never rejects.
+   * `distinct` is only for the first load of the screen, which shares its reads.
+   */
+  async function load(
+    kinds: readonly TypedKind[] = TYPED_KINDS,
+    distinct?: DistinctReader
+  ): Promise<void> {
     await Promise.all([
-      ...[...new Set(kinds.map(sourceOf))].map(loadValues),
+      ...[...new Set(kinds.map(sourceOf))].map((source) => loadValues(source, distinct)),
       ...kinds.map(loadState),
       kinds.includes('place') ? loadGeo() : undefined,
     ])
   }
 
-  async function loadValues(source: TypedKind): Promise<void> {
+  async function loadValues(source: TypedKind, distinct?: DistinctReader): Promise<void> {
     const read = (reads.get(source) ?? 0) + 1
     reads.set(source, read)
     try {
-      const next = await loadTypedValues(source)
+      const next = await loadTypedValues(source, distinct)
       if (reads.get(source) !== read) return
       values.set(source, next)
       valueErrors.delete(source)
@@ -222,6 +229,7 @@ export function createTypedSuggestions(host: TypedSuggestionsHost) {
   ): Promise<string | null> {
     accepting = key
     host.report(null)
+    const saved: string[] = []
     let current = variants[0] ?? canonical
     try {
       const fresh = await check()
@@ -230,10 +238,14 @@ export function createTypedSuggestions(host: TypedSuggestionsHost) {
         current = name
         if (fresh.isMerged(name, canonical)) continue
         await getStore().entityAliases.upsert({ alias: name, canonical })
+        saved.push(name)
       }
       return null
     } catch (failure) {
-      return describeEntityAliasError(failure, current, canonical, t)
+      const problem = describeEntityAliasError(failure, current, canonical, t)
+      if (!saved.length) return problem
+      const names = saved.map((name) => `${name} → ${canonical}`).join(' · ')
+      return `${problem} ${t('entityGroupMerge.partial', { names })}`
     } finally {
       // Also after a failure: some variants may have been saved, or have changed.
       await refreshEntityAliases()
@@ -275,6 +287,9 @@ export function createTypedSuggestions(host: TypedSuggestionsHost) {
       return geoError
     },
     rows: (kind: TypedKind) => rowsByKind.get(kind)!(),
+    get organizations() {
+      return values.get('organization')
+    },
     /** The reference names and discarded matches, or null until read. */
     stateOf: (kind: TypedKind) => states.get(kind) ?? null,
     stateErrorOf: (kind: TypedKind) => stateErrors.get(kind) ?? null,
@@ -291,8 +306,8 @@ export function createTypedSuggestions(host: TypedSuggestionsHost) {
       [valueErrors.get(sourceOf(kind)), stateErrors.get(kind)].filter(
         (error) => error !== undefined
       ),
-    isOpen: ({ key }: TypedSuggestionRow) => open.has(key),
-    setOpen({ key }: TypedSuggestionRow, next: boolean): void {
+    isOpen: ({ key }: { key: string }) => open.has(key),
+    setOpen({ key }: { key: string }, next: boolean): void {
       if (next) open.add(key)
       else open.delete(key)
     },
@@ -300,6 +315,7 @@ export function createTypedSuggestions(host: TypedSuggestionsHost) {
     apply,
     accept,
     mergeGroups,
+    discard,
     discardGroup: ({ kind, names }: TypedSuggestionRow) =>
       discard(kind, (state) => excludeGroup(state, [...names]).state),
     /** Against each other name of the group, so it cannot come back under another. */

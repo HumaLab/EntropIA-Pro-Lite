@@ -4,7 +4,7 @@
  * it is read from the archive's entities that carry either of its names.
  */
 import { normalizeEntityAliasKey } from '@entropia/store'
-import { getStore } from './db'
+import { readDistinctValues, type DistinctReader } from './entity-distinct'
 import { parseTemporal } from './entity-temporal'
 import type { EntityViewKind } from './entity-typed-ui'
 
@@ -27,10 +27,12 @@ function keyOf(name: string): string {
 
 /**
  * The kinds of every alias, by row id; never an empty set. The number of
- * queries is fixed, and a failed read rejects: it is never `other`.
+ * queries is fixed, and a failed read rejects: it is never `other`. `read` lets
+ * the load that brought the rows share its reads; without it all are new.
  */
 export async function loadAliasKinds(
-  rows: readonly { id: string; alias: string; canonical: string }[]
+  rows: readonly { id: string; alias: string; canonical: string }[],
+  read: DistinctReader = readDistinctValues
 ): Promise<Map<string, Set<AliasKind>>> {
   if (rows.length === 0) return new Map()
 
@@ -41,7 +43,7 @@ export async function loadAliasKinds(
   }
   await Promise.all(
     SOURCES.map(async ({ types, kindOf }) => {
-      for (const { value } of await getStore().entities.listDistinctValues({ types })) {
+      for (const { value } of await read(types)) {
         kindsByName.get(keyOf(value))?.add(kindOf(value))
       }
     })

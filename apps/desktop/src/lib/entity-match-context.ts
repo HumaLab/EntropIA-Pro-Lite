@@ -12,8 +12,8 @@
  * by their canonical name.
  */
 import { normalizeEntityAliasKey } from '@entropia/store'
-import { getStore } from './db'
 import { loadEntityAliasResolver } from './entity-aliases'
+import { readDistinctValues, type DistinctReader } from './entity-distinct'
 import { createTauriDbClient } from './tauri-db-client'
 
 export interface MatchContextProfile {
@@ -40,7 +40,8 @@ interface MentionRow {
   value: string
 }
 
-interface TripleRow {
+/** A distinct relation, as it was written. */
+export interface TripleRow {
   subject: string
   predicate: string
   object: string
@@ -53,6 +54,17 @@ const MENTIONS_SQL = `SELECT DISTINCT item_id AS itemId, asset_id AS assetId,
      AND (source IS NULL OR source <> 'manual_deleted')`
 
 const TRIPLES_SQL = 'SELECT DISTINCT subject, predicate, object FROM triples'
+
+/** Every distinct relation of the archive; always a new read. */
+export function loadDistinctTriples(): Promise<TripleRow[]> {
+  return createTauriDbClient().select<TripleRow>(TRIPLES_SQL)
+}
+
+/** Reads the load that asks can share with others; each one missing is a new read. */
+export interface MatchContextReads {
+  distinct?: DistinctReader
+  triples?: () => Promise<TripleRow[]>
+}
 
 /** Normalizes each written form once: names repeat across the archive. */
 function memoize(compute: (value: string) => string): (value: string) => string {
@@ -73,12 +85,14 @@ function memoize(compute: (value: string) => string): (value: string) => string 
  * are never compared with each other here. Rejects when the archive cannot be
  * read, so a failure is not mistaken for missing evidence.
  */
-export async function loadMatchContext(): Promise<Map<string, MatchContextProfile>> {
-  const client = createTauriDbClient()
+export async function loadMatchContext({
+  distinct = readDistinctValues,
+  triples: readTriples = loadDistinctTriples,
+}: MatchContextReads = {}): Promise<Map<string, MatchContextProfile>> {
   const [people, mentions, triples, resolveAlias] = await Promise.all([
-    getStore().entities.listDistinctValues({ types: ['person'] }),
-    client.select<MentionRow>(MENTIONS_SQL),
-    client.select<TripleRow>(TRIPLES_SQL),
+    distinct(['person']),
+    createTauriDbClient().select<MentionRow>(MENTIONS_SQL),
+    readTriples(),
     loadEntityAliasResolver(),
   ])
 

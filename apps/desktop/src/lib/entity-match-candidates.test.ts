@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { suggestEntityAliases } from './entity-alias-suggestions'
 import {
   emptyAuthorityState,
@@ -11,6 +11,9 @@ import {
 import { createEntityMatcher, type EntityMatchInput } from './entity-match-candidates'
 import type { MatchContextProfile } from './entity-match-context'
 import { DEFAULT_MATCH_SETTINGS } from './entity-match-score'
+import { foldText } from './text-fold'
+
+vi.mock('./text-fold', { spy: true })
 
 function matcher(names: (string | [string, number])[], rest: Partial<EntityMatchInput> = {}) {
   return createEntityMatcher({
@@ -371,5 +374,37 @@ describe('variants of one canonical that cannot be one person', () => {
     // Two misspellings may be further from each other than from the right name.
     expect(conflict('Juan Croscito', 'Juan Krossittto')).toBeNull()
     expect(conflict('Crossitto', 'Juan Crossitto')).toBeNull()
+  })
+})
+
+describe('work per name', () => {
+  it('reads the evidence of a name once, however many names it is compared with', () => {
+    const givens = 'Ana Bruno Carla Diego Elena Fabio Gloria Hugo Irene Jorge'.split(' ')
+    // The bare surname is compared with everyone.
+    const names = [...givens.map((given) => `${given} Crossitto`), 'Crossitto']
+    const evidence = Object.fromEntries(names.map((name) => [name, { places: [`en ${name}`] }]))
+    for (const authorities of [
+      emptyAuthorityState(),
+      catalogue({ name: 'Ana Crossitto', relations: ['CGT'] }),
+    ]) {
+      vi.mocked(foldText).mockClear()
+      const { rate } = matcher(names, { authorities, context: context(evidence) })
+      for (const name of names) expect(rate('Crossitto', name).coverage).toBeGreaterThan(0.6)
+      const folded = vi.mocked(foldText).mock.calls.map(([text]) => text)
+      expect(folded.filter((text) => text.startsWith('en ')).sort()).toEqual(
+        names.map((name) => `en ${name}`).sort()
+      )
+    }
+  })
+
+  it('forgives two typos wherever they fall, in either name', () => {
+    const surname = 'Crossitto'
+    for (let i = 1; i < surname.length; i++) {
+      for (let j = i + 1; j < surname.length; j++) {
+        const typed = `Juan ${surname.slice(0, i)}${surname.slice(i + 1, j)}${surname.slice(j + 1)}`
+        const [group] = matcher([`Juan Carlos ${surname}`, typed]).groups
+        expect(group?.variants, typed).toEqual([typed])
+      }
+    }
   })
 })

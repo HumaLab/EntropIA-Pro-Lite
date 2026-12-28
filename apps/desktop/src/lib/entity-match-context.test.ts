@@ -6,7 +6,8 @@ import { dirname, resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { EntityAliasRepo, EntityRepo, createDrizzleClient, type DbClient } from '@entropia/store'
 import { invalidateEntityAliases } from './entity-aliases'
-import { MAX_PLACES_PER_PAGE, loadMatchContext } from './entity-match-context'
+import { readDistinctValues } from './entity-distinct'
+import { MAX_PLACES_PER_PAGE, loadDistinctTriples, loadMatchContext } from './entity-match-context'
 
 const { state } = vi.hoisted(() => ({
   state: { client: null as unknown, store: null as unknown },
@@ -236,5 +237,24 @@ describe('loadMatchContext', () => {
   it('rejects when the archive cannot be read', async () => {
     sqlite.exec('DROP TABLE triples')
     await expect(loadMatchContext()).rejects.toThrow('triples')
+  })
+
+  it('takes the reads it is given, and makes only the others', async () => {
+    mention('i1', 'person', 'Ana Paz')
+    triple('i1', 'Ana Paz', 'vive en', 'Rosario')
+    const fresh = await loadMatchContext()
+    const people = await readDistinctValues(['person'])
+    const relations = await loadDistinctTriples()
+    expect(relations).toEqual([{ subject: 'Ana Paz', predicate: 'vive en', object: 'Rosario' }])
+    statements = []
+
+    const context = await loadMatchContext({
+      distinct: async () => people,
+      triples: async () => relations,
+    })
+
+    expect(context).toEqual(fresh)
+    expect(statements.filter((sql) => sql.includes('triples'))).toEqual([])
+    expect(statements).toHaveLength(1)
   })
 })

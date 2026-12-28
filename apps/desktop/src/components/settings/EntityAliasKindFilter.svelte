@@ -8,6 +8,7 @@
   import { Button, Select } from '@entropia/ui'
   import { untrack, type Snippet } from 'svelte'
   import { loadAliasKinds, type AliasKind } from '$lib/entity-alias-kinds'
+  import type { DistinctReader } from '$lib/entity-distinct'
   import { matchLabel } from '$lib/entity-match-labels'
   import { ENTITY_VIEW_KINDS, messageOf } from '$lib/entity-typed-ui'
   import { t } from '$lib/i18n'
@@ -15,10 +16,15 @@
   type Props = {
     /** Every saved alias; a new array means they were read again. */
     rows: readonly T[]
+    /**
+     * Hands over the reads of the load that brought `rows`, at most once: any
+     * later read, a retry included, gets none and reads the archive again.
+     */
+    takeReads?: () => DistinctReader | undefined
     children: Snippet<[readonly T[], string]>
   }
 
-  let { rows, children }: Props = $props()
+  let { rows, takeReads, children }: Props = $props()
 
   let chosen = $state('all')
   /** Types by row and names, so an edited alias does not keep its old ones. */
@@ -47,7 +53,7 @@
 
   async function read(asked: readonly T[], isCurrent: () => boolean): Promise<void> {
     try {
-      const kinds = await loadAliasKinds(asked)
+      const kinds = await loadAliasKinds(asked, takeReads?.())
       if (!isCurrent()) return
       known = new Map(
         asked.flatMap((row) => {
