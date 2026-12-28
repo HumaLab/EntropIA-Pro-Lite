@@ -11,6 +11,11 @@ CREATE TABLE IF NOT EXISTS alias_revision_changes (
 CREATE INDEX IF NOT EXISTS alias_changes_asset ON alias_revision_changes(asset_id, change_id);
 CREATE INDEX IF NOT EXISTS alias_changes_item ON alias_revision_changes(item_id, change_id);
 
+-- The startup audit marks this local upgrade only after repairing triggers.
+CREATE TABLE IF NOT EXISTS alias_layout_upgrade (
+    completed INTEGER PRIMARY KEY CHECK (completed=1)
+);
+
 -- Processing can also seed a row for cancellation/suppression, without
 -- invalidating any source. Only a real initial invalidation has a timestamp.
 CREATE TRIGGER IF NOT EXISTS alias_revision_insert

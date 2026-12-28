@@ -9,6 +9,36 @@ pub(crate) fn install(db: &mut Connection) -> Result<()> {
     tx.commit()
 }
 
+/// Older providers had no final tie-breaker, so a tied aggregate cannot
+/// prove which page supplied an offset. Include empty certified runs as
+/// well as legacy rows; one layout event covers both automatic streams.
+/// Only run inside the startup audit transaction, after trigger repair.
+pub(crate) fn upgrade_tied_layouts(tx: &Transaction<'_>) -> Result<()> {
+    tx.execute_batch(
+        "WITH aggregates AS (
+             SELECT item_id FROM alias_automatic_evidence WHERE asset_id IS NULL
+             UNION
+             SELECT item_id FROM alias_revision_completions WHERE asset_id IS NULL
+         ), tied AS (
+             SELECT a.item_id, min(a.id) AS asset_id
+             FROM aggregates g JOIN assets a ON a.item_id=g.item_id
+             JOIN extractions x ON x.asset_id=a.id
+             GROUP BY a.item_id,a.sort_index,x.created_at HAVING count(*)>1
+             UNION ALL
+             SELECT a.item_id, min(a.id)
+             FROM aggregates g JOIN assets a ON a.item_id=g.item_id
+             JOIN transcriptions t ON t.asset_id=a.id
+             GROUP BY a.item_id,a.sort_index,t.created_at HAVING count(*)>1
+         )
+         INSERT INTO alias_revision_changes(item_id,asset_id,source_revision,changed_at,reason)
+         SELECT p.item_id,p.asset_id,coalesce(r.source_revision,0),
+                strftime('%s','now') * 1000,'asset_layout'
+         FROM (SELECT item_id,min(asset_id) AS asset_id FROM tied GROUP BY item_id) p
+         LEFT JOIN processing_asset_revisions r ON r.asset_id=p.asset_id;
+         INSERT INTO alias_layout_upgrade(completed) VALUES (1);",
+    )
+}
+
 pub(crate) mod commands;
 pub(crate) mod refresh;
 

@@ -206,6 +206,120 @@ fn legacy_survives_install_and_rollback_but_not_a_committed_edit() -> Result<()>
 }
 
 #[test]
+fn startup_retires_legacy_tied_aggregates_once_after_audit() -> Result<()> {
+    for legacy_alias in [true, false] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("archive.sqlite");
+        let mut db = crate::db::open::open_archive_connection(&path).unwrap();
+        crate::db::repairs::migrate_archive(&mut db).unwrap();
+        db.execute_batch(
+            "INSERT INTO collections(id,name,created_at,updated_at) VALUES ('c','C',1,1);
+             INSERT INTO items(id,title,collection_id,created_at,updated_at)
+               VALUES ('k','K','c',1,1),('l','L','c',1,1),('i','I','c',1,1);
+             INSERT INTO assets(id,item_id,path,type,created_at) VALUES
+               ('z','k','z','image',1),('a','k','a','image',1),
+               ('v','l','v','audio',1),('u','l','u','audio',1);
+             INSERT INTO extractions(id,asset_id,text_content,method,created_at)
+               VALUES ('xz','z','Zoe','ocr',5),('xa','a','Ana','ocr',5);
+             INSERT INTO transcriptions(id,asset_id,text_content,model,created_at) VALUES
+               ('tz','z','ZZ','m',4),('ta','a','AA','m',4),
+               ('tv','v','V','m',4),('tu','u','U','m',4);
+             INSERT INTO entities(id,item_id,asset_id,entity_type,value,start_offset,end_offset,source)
+               VALUES ('page','k','z','person','Zoe',0,3,'llm'),
+                      ('whole','k',NULL,'person','Zoe',0,3,'llm'),
+                      ('human','k',NULL,'person','Zoe',0,3,'manual');
+             INSERT INTO triples(id,item_id,asset_id,subject,predicate,object)
+               VALUES ('speech','l',NULL,'V','is','U'),('both','k',NULL,'Zoe','is','ZZ'),
+                      ('ti','i',NULL,'I','is','untied');",
+        )?;
+        // Pin the legacy insertion-order outcome rather than relying on the query plan.
+        let old_text: String = db.query_row(
+            "SELECT group_concat(text_content,' ') FROM (
+                SELECT x.text_content,0 AS kind,a.sort_index,x.created_at,x.rowid
+                FROM extractions x JOIN assets a ON a.id=x.asset_id WHERE a.item_id='k'
+                UNION ALL
+                SELECT t.text_content,1,a.sort_index,t.created_at,t.rowid
+                FROM transcriptions t JOIN assets a ON a.id=t.asset_id WHERE a.item_id='k'
+                ORDER BY 2,3,4,5)",
+            [],
+            |r| r.get(0),
+        )?;
+        assert_eq!(old_text, "Zoe Ana ZZ AA");
+        if legacy_alias {
+            install(&mut db)?;
+            db.execute_batch(
+                "DROP TABLE IF EXISTS alias_layout_upgrade;
+                 DROP VIEW alias_page_positions;
+                 CREATE VIEW alias_page_positions AS SELECT 1 AS shift;
+                 INSERT INTO alias_manual_writes(id,item_id,subject,predicate,object,created_at)
+                   VALUES ('kept','k','Zoe','is','human',1);",
+            )?;
+            for asset in [None, Some("z")] {
+                assert!(publish(&mut db, "k", asset, 0, Stream::Entities, |_| Ok(
+                    ()
+                ))?);
+            }
+            for item in ["k", "l", "i"] {
+                assert!(publish(
+                    &mut db,
+                    item,
+                    None,
+                    0,
+                    Stream::Triples,
+                    |_| Ok(())
+                )?);
+            }
+            assert_eq!(ids(&db, "current")?, "both,page,speech,ti,whole");
+            db.execute_batch(
+                "CREATE TRIGGER planted BEFORE INSERT ON alias_revision_changes
+                 BEGIN SELECT raise(ABORT,'unaudited write'); END;",
+            )?;
+        }
+        let startup = || -> Result<Connection> {
+            let mut db = crate::db::open::open_archive_connection(&path).unwrap();
+            crate::db::repairs::migrate_archive(&mut db).unwrap();
+            install(&mut db)?;
+            crate::db::schema_audit::audit_and_repair(&mut db, dir.path()).unwrap();
+            Ok(db)
+        };
+        drop(db);
+        let mut db = startup()?;
+        assert_eq!(
+            crate::nlp::text_provider::get_item_text(&db, "k").unwrap(),
+            "Ana Zoe AA ZZ"
+        );
+        assert_eq!(ids(&db, "stale")?, "both,speech,whole");
+        assert_eq!(current_revision(&db, "k", Some("z"))?, 0);
+        assert_eq!(token(&db, None)?, 0);
+        if legacy_alias {
+            assert_eq!(ids(&db, "current")?, "page,ti");
+        }
+        let revision = current_revision(&db, "k", None)?;
+        let speech = current_revision(&db, "l", None)?;
+        assert!(publish(
+            &mut db,
+            "k",
+            None,
+            revision,
+            Stream::Entities,
+            |tx| {
+                tx.execute(
+                    "UPDATE entities SET start_offset=4,end_offset=7 WHERE id='whole'",
+                    [],
+                )?;
+                Ok(())
+            }
+        )?);
+        drop(db);
+        let db = startup()?;
+        assert_eq!(current_revision(&db, "k", None)?, revision);
+        assert_eq!(current_revision(&db, "l", None)?, speech);
+        assert_eq!(ids(&db, "stale")?, "both,speech");
+    }
+    Ok(())
+}
+
+#[test]
 fn startup_audit_preserves_revision_tracking_and_repairs_manual_writes() -> Result<()> {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("archive.sqlite");

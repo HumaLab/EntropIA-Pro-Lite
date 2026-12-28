@@ -109,7 +109,7 @@ pub(crate) fn audit_and_repair(
     let mut canonical = build_canonical(data_dir)?;
     super::commands::graph::marks::include_in_audit(conn, &mut canonical)
         .map_err(|error| format!("Failed to build canonical graph triggers: {error}"))?;
-    include_alias_revisions(conn, &mut canonical)
+    let upgrade_layouts = include_alias_revisions(conn, &mut canonical)
         .map_err(|error| format!("Failed to verify local alias schema: {error}"))?;
     let canonical_build_ms = started.elapsed().as_millis();
 
@@ -168,7 +168,7 @@ pub(crate) fn audit_and_repair(
         recreated,
     };
 
-    if report.is_clean() {
+    if report.is_clean() && !upgrade_layouts {
         return Ok(report);
     }
 
@@ -193,6 +193,10 @@ pub(crate) fn audit_and_repair(
         capture::drop_all_sync_triggers(&transaction)?;
         capture::ensure_capture(&transaction)?;
     }
+    if upgrade_layouts {
+        crate::alias_revisions::upgrade_tied_layouts(&transaction)
+            .map_err(|error| format!("Failed to upgrade tied alias layouts: {error}"))?;
+    }
     transaction
         .commit()
         .map_err(|error| format!("Failed to commit the schema audit: {error}"))?;
@@ -202,25 +206,33 @@ pub(crate) fn audit_and_repair(
 
 /// Revision tracking is local, not part of the synchronized migrations.
 /// Only the embedded DDL supplies trusted objects, never the archive's SQL.
-fn include_alias_revisions(conn: &Connection, canonical: &mut Connection) -> rusqlite::Result<()> {
+/// Returns whether the verified local schema still needs its layout upgrade.
+fn include_alias_revisions(
+    conn: &Connection,
+    canonical: &mut Connection,
+) -> rusqlite::Result<bool> {
     fn tables(db: &Connection) -> rusqlite::Result<Vec<String>> {
         let mut query = db.prepare(
             "SELECT sql FROM sqlite_master WHERE type='table' AND name IN
              ('alias_revision_changes','alias_revision_completions',
-              'alias_manual_triples','alias_evidence_revisions') ORDER BY name",
+              'alias_manual_triples','alias_evidence_revisions','alias_layout_upgrade') ORDER BY name",
         )?;
         let rows = query.query_map([], |row| row.get(0))?;
         rows.collect()
     }
     let actual = tables(conn)?;
     if actual.is_empty() {
-        return Ok(());
+        return Ok(false);
     }
     crate::alias_revisions::install(canonical)?;
     if actual != tables(canonical)? {
         return Err(rusqlite::Error::InvalidQuery);
     }
-    Ok(())
+    conn.query_row(
+        "SELECT NOT EXISTS(SELECT 1 FROM alias_layout_upgrade WHERE completed=1)",
+        [],
+        |row| row.get(0),
+    )
 }
 
 /// Builds the canonical trigger/view set in memory: the migrations the runner
