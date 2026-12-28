@@ -14,6 +14,7 @@
   import { loadCollisionCheck, type CollisionCheck } from '$lib/entity-typed-store'
   import { messageOf, type AliasGuard } from '$lib/entity-typed-ui'
   import { t } from '$lib/i18n'
+  import EntityGroupMembers, { actionScope } from './EntityGroupMembers.svelte'
 
   type Props = {
     kind: TypedKind
@@ -69,6 +70,8 @@
   )
   const mergeable = $derived(members.filter(({ problem }) => !problem).map(({ name }) => name))
   const blocked = $derived(collides === null || canonicalProblem !== null)
+  const acceptScope = $derived(actionScope(members.length, mergeable.length))
+  const discardScope = $derived(actionScope(members.length))
 
   const canonicalItems = $derived(
     names.map((name): ToolbarMenuItem => ({
@@ -119,8 +122,8 @@
     {/if}
   </div>
 
-  <ul>
-    {#each members as { name, problem } (name)}
+  <EntityGroupMembers {members} label={canonical}>
+    {#snippet children({ name, problem })}
       <li>
         <span class="typed-group__member">
           <span class="typed-group__name">{name}</span>
@@ -149,8 +152,8 @@
           </Button>
         </span>
       </li>
-    {/each}
-  </ul>
+    {/snippet}
+  </EntityGroupMembers>
 
   <div class="typed-group__footer">
     {#if checkError}
@@ -172,21 +175,23 @@
       <Button
         variant="primary"
         size="sm"
-        aria-label={t('entityAliases.suggestions.acceptAria', { canonical: group.canonical })}
+        aria-label={t('entityAliases.suggestions.acceptAria', { canonical: group.canonical }) +
+          acceptScope}
         aria-describedby={canonicalProblem ? `${uid}-problem` : undefined}
         disabled={busy || blocked || mergeable.length === 0}
         onclick={() => onaccept(canonical, mergeable)}
       >
-        {t('entityAliases.suggestions.accept')}
+        {t('entityAliases.suggestions.accept')}{acceptScope}
       </Button>
       <Button
         variant="secondary"
         size="sm"
-        aria-label={t('entityAliases.suggestions.discardAria', { canonical: group.canonical })}
+        aria-label={t('entityAliases.suggestions.discardAria', { canonical: group.canonical }) +
+          discardScope}
         disabled={busy}
         onclick={ondiscard}
       >
-        {t('entityAliases.suggestions.discard')}
+        {t('entityAliases.suggestions.discard')}{discardScope}
       </Button>
       {#if onmerge}
         <Button
@@ -233,8 +238,7 @@
     font-weight: var(--font-weight-medium);
   }
 
-  p,
-  ul {
+  p {
     margin: 0;
     padding: 0;
     list-style: none;
