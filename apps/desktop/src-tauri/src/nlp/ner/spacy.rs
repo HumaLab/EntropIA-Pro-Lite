@@ -263,7 +263,13 @@ mod tests {
         let first = r#"{"value":"Ana","type":"person","start_offset":1,"end_offset":4}"#;
         let second = r#"{"value":"Lima","type":"place","start_offset":5,"end_offset":9}"#;
         let parse = |rows: &str| parse_spacy_mentions(text, &[], &response(rows));
-        assert_eq!(parse(&format!("{first},{second}")).unwrap().len(), 2);
+        let mentions = parse(&format!("{first},{second}")).unwrap();
+        assert_eq!(mentions.len(), 2);
+        assert_eq!((mentions[0].start_offset, mentions[0].end_offset), (1, 4));
+        assert_eq!((mentions[1].start_offset, mentions[1].end_offset), (5, 9));
+        let overflow = r#"{"value":"Lima","type":"place","start_offset":5,"end_offset":10}"#;
+        assert!(parse(overflow).is_err());
+        assert!(parse(&format!("{first},{overflow}")).is_err());
         assert!(parse(&format!("{first},{first}")).is_err());
         assert!(parse(&format!("{second},{first}")).is_err());
     }
@@ -280,6 +286,8 @@ mod tests {
         );
         let mentions = parse_spacy_mentions(text, &[], &raw).unwrap();
         assert_eq!(mentions.len(), 2);
+        assert_eq!((mentions[0].start_offset, mentions[0].end_offset), (0, 5));
+        assert_eq!((mentions[1].start_offset, mentions[1].end_offset), (5, 11));
         assert_eq!(mentions[0].confidence, SPACY_ENTITY_CONFIDENCE);
         assert!(parse_spacy_mentions(text, &mentions[..1], &raw)
             .unwrap()

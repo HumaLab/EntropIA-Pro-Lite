@@ -358,11 +358,27 @@ fn removed_page_keeps_decisions_and_only_existing_stream_proofs() {
     .unwrap();
     let update = || run(&db, dir.path(), "valid/doc-revision2.entropia.zip").items[0].outcome;
     assert_eq!(update(), Outcome::Rejected);
+    assert_eq!(
+        count(
+            &db,
+            "SELECT count(*) FROM sync_meta WHERE key='capture_enabled' AND value='1'
+             AND NOT EXISTS (SELECT 1 FROM sync_meta WHERE key='applying' AND value='1')"
+        ),
+        1
+    );
     assert_eq!(current_revision(&db, item, Some(page)).unwrap(), old);
     assert_eq!(count(&db, "SELECT count(*) FROM alias_revision_changes"), 1);
     assert_eq!(count(&db, "SELECT count(*) FROM alias_manual_triples"), 1);
     db.execute_batch("DROP TRIGGER reject_move").unwrap();
     assert_eq!(update(), Outcome::Update);
+    assert!(db
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM sync_oplog
+             WHERE table_name='assets' AND row_id=?1 AND op='U')",
+            [page],
+            |r| r.get::<_, bool>(0),
+        )
+        .unwrap());
     let keeper: String = db
         .query_row("SELECT item_id FROM assets WHERE id=?1", [page], |r| {
             r.get(0)
