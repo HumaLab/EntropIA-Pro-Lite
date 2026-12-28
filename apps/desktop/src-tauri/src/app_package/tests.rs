@@ -125,8 +125,23 @@ fn keeping_pages_renumbers_without_invalidating_unchanged_text_order() {
     )
     .unwrap();
     crate::alias_revisions::install(&mut db).unwrap();
+    let pages = || {
+        db.prepare("SELECT id, sort_index FROM assets WHERE item_id = ?1 ORDER BY sort_index")
+            .unwrap()
+            .query_map([item], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
+            })
+            .unwrap()
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .unwrap()
+    };
+    let original = pages();
     let before = crate::nlp::text_provider::get_item_text(&db, item).unwrap();
     assert_eq!(run(&db).items[0].outcome, import::Outcome::Update);
+    assert_eq!(
+        pages(),
+        [(original[0].0.clone(), 0), (original[1].0.clone(), 1)]
+    );
     assert_eq!(
         crate::nlp::text_provider::get_item_text(&db, item).unwrap(),
         before
