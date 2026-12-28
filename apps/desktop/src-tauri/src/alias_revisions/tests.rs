@@ -88,6 +88,41 @@ fn renumbering_without_crossings_keeps_completed_scopes() -> Result<()> {
 }
 
 #[test]
+fn layout_crossings_include_ties_at_both_ends_in_each_text_stream() -> Result<()> {
+    for transcription in [false, true] {
+        for sibling_time in [0, 1] {
+            let mut db = Connection::open_in_memory()?;
+            seed(&mut db)?;
+            db.execute_batch("UPDATE assets SET sort_index=2 WHERE item_id='i'")?;
+            if transcription {
+                db.execute(
+                    "INSERT INTO transcriptions(id,asset_id,text_content,model,created_at)
+                     VALUES ('u','a','one','model',1),('t','b','two','model',?)",
+                    [sibling_time],
+                )?;
+            } else {
+                db.execute(
+                    "INSERT INTO extractions(id,asset_id,text_content,method,created_at)
+                     VALUES ('y','b','second','ocr',?)",
+                    [sibling_time],
+                )?;
+            }
+            install(&mut db)?;
+            // At index 2, 'a' precedes 'b' by id only when timestamps tie.
+            // Leave and re-enter that tie from each side.
+            let a_first = sibling_time == 1;
+            for (index, crosses) in [(3, a_first), (2, a_first), (1, !a_first), (2, !a_first)] {
+                let before = token(&db, None)?;
+                db.execute("UPDATE assets SET sort_index=? WHERE id='a'", [index])?;
+                assert_eq!(token(&db, None)?, before + i64::from(crosses));
+                assert_eq!(token(&db, Some("a"))?, 0);
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn only_siblings_in_the_same_text_stream_can_cross() -> Result<()> {
     let mut db = Connection::open_in_memory()?;
     seed(&mut db)?;

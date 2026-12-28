@@ -65,6 +65,8 @@ WHEN (OLD.sort_index IS NOT NEW.sort_index OR OLD.item_id IS NOT NEW.item_id)
      JOIN assets b ON b.item_id=NEW.item_id AND b.id<>NEW.id
      JOIN extractions s ON s.asset_id=b.id
      WHERE src.asset_id=NEW.id
+       AND b.sort_index BETWEEN min(OLD.sort_index,NEW.sort_index)
+                            AND max(OLD.sort_index,NEW.sort_index)
        AND ((OLD.sort_index,src.created_at,NEW.id) < (b.sort_index,s.created_at,b.id))
         <> ((NEW.sort_index,src.created_at,NEW.id) < (b.sort_index,s.created_at,b.id))
      UNION ALL
@@ -72,6 +74,8 @@ WHEN (OLD.sort_index IS NOT NEW.sort_index OR OLD.item_id IS NOT NEW.item_id)
      JOIN assets b ON b.item_id=NEW.item_id AND b.id<>NEW.id
      JOIN transcriptions s ON s.asset_id=b.id
      WHERE src.asset_id=NEW.id
+       AND b.sort_index BETWEEN min(OLD.sort_index,NEW.sort_index)
+                            AND max(OLD.sort_index,NEW.sort_index)
        AND ((OLD.sort_index,src.created_at,NEW.id) < (b.sort_index,s.created_at,b.id))
         <> ((NEW.sort_index,src.created_at,NEW.id) < (b.sort_index,s.created_at,b.id))
  ))
