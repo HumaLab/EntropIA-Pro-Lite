@@ -11,7 +11,13 @@ const GEO: GeoEntry[] = [
   { id: 'es', name: 'España', country: 'ES', kind: 'country', variants: ['Spain'] },
   { id: 'mx', name: 'México', country: 'MX', kind: 'country', variants: [] },
   { id: 'cdmx', name: 'México', country: 'MX', kind: 'capital', variants: ['Ciudad de México'] },
-  { id: 'bue', name: 'Buenos Aires', country: 'AR', kind: 'capital', variants: ['Bs. As.'] },
+  {
+    id: 'bue',
+    name: 'Buenos Aires',
+    country: 'AR',
+    kind: 'capital',
+    variants: ['Bs. As.', 'CABA'],
+  },
   { id: 'cor-ar', name: 'Córdoba', country: 'AR', kind: 'city', variants: [] },
   { id: 'cor-es', name: 'Córdoba', country: 'ES', kind: 'city', variants: [] },
   { id: 'tuc', name: 'San Miguel de Tucumán', country: 'AR', kind: 'city', variants: ['Tucumán'] },
@@ -138,6 +144,13 @@ describe('typedSuggestions: places', () => {
     expect(suggest('place', ['Córdoba la Docta'], { geo })).toEqual([])
   })
 
+  it('does not route CABA to two local Buenos Aires authorities through the capital', () => {
+    const geo = [...GEO, { ...GEO[7]!, id: 'town', name: 'Buenos Aires' }]
+    const state = references('Buenos Aires', 'Buenos Aires')
+    expect(groups('place', ['CABA'], { geo })).toEqual(['Buenos Aires ← CABA'])
+    expect(suggest('place', ['CABA'], { geo, state })).toEqual([])
+  })
+
   it('accepts a homonym the owner has as the only local reference', () => {
     expect(groups('place', ['Cordoba'], { geo: GEO, state: references('Córdoba') })).toEqual([
       'Córdoba ← Cordoba',
@@ -223,6 +236,22 @@ describe('typedSuggestions: what the owner decided', () => {
       { canonical: 'YPF', mentions: 3, variants: ['Y.P.F.'], totalMentions: 4 },
     ])
     expect(suggest('organization', ['YPF', 'ypf', ' YPF '])).toEqual([])
+  })
+
+  it('keeps decomposed spellings visible until their own alias is saved', () => {
+    const variant = 'Espan\u0303a'
+    const aliases = [{ alias: 'España', canonical: 'Reino de España' }]
+    expect(suggest('place', ['España', [variant, 2]], { geo: GEO })).toEqual([
+      { canonical: 'España', mentions: 1, variants: [variant], totalMentions: 3 },
+    ])
+    expect(groups('place', ['España', variant], { aliases, state: references('ESPAÑA.') })).toEqual(
+      [`ESPAÑA. ← ${variant}`]
+    )
+  })
+
+  it('still honors exclusions stored with composed accents', () => {
+    const state = excludePair(emptyAuthorityState(), 'España.', 'España')
+    expect(suggest('place', ['Espan\u0303a.'], { geo: GEO, state })).toEqual([])
   })
 
   it('skips names that already are aliases', () => {
