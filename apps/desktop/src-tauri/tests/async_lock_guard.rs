@@ -35,7 +35,7 @@ const SCANNED_FILES: [&str; 15] = [
     "src/deps/mod.rs",
     "src/deps/mod_lite.rs",
     "src/navegador/commands.rs",
-    "src/writing/publish.rs",
+    "src/entropia_web.rs",
     "src/zotero_web.rs",
     "src/runtime/manager.rs",
     "src/store_updates.rs",
