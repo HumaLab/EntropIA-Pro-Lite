@@ -976,9 +976,9 @@ Les collections auxquelles le manuscrit est lié ne sont pas partagées : chacun
 
 Cette option est destinée à l’équipe de HLab : elle envoie le manuscrit au blog de hlab.com.ar sans copier-coller.
 
-1. Cliquez sur **Partager ou envoyer vers mon site** dans la barre du manuscrit et choisissez **Envoyer vers hlab.com.ar**. L’option apparaît sur les ordinateurs où la clé de l’équipe a déjà été enregistrée.
-2. Si le site refuse la clé enregistrée, collez la **Clé pour publier sur hlab.com.ar** que l’équipe vous a remise et cliquez sur **Enregistrer la clé**. Elle est conservée dans le magasin de clés du système.
-3. Cliquez sur **Envoyer vers hlab.com.ar**. Une fois terminé, **Terminé** apparaît et **Ouvrir dans le panneau d’administration** mène à l’article dans le panneau d’administration du site.
+1. Cliquez sur **Partager ou envoyer vers mon site** dans la barre du manuscrit et choisissez **Envoyer vers mon site**. La première fois, connectez votre compte EntropIA Web.
+2. Dans **Vers quel site l’envoyer ?**, choisissez **Blog du HLab**. L’option n’apparaît que si votre compte est administrateur du site : aucune clé n’est nécessaire.
+3. Cliquez sur **Envoyer vers mon site**. Une fois terminé, **Voir le rendu** ouvre l’article tel qu’il sera lu, avec **Editar o publicar** pour aller au panneau du site.
 
 Le premier envoi arrive comme **brouillon masqué** : personne ne le voit tant qu’il n’est pas publié depuis le panneau du site, où l’on choisit aussi la catégorie et l’image. Si vous renvoyez le même manuscrit, le titre et le texte sont mis à jour ; s’il était déjà publié, la modification est mise en ligne immédiatement. Les citations sont envoyées comme notes de bas de page, comme dans le téléchargement HTML. Le site ne conserve pas l’alignement des paragraphes.
 
@@ -990,7 +990,7 @@ Cette option sert à montrer les résultats de votre recherche sur votre propre 
 1. Cliquez sur **Partager ou envoyer vers mon site** dans la barre du manuscrit et choisissez **Envoyer vers mon site**.
 2. La première fois, cliquez sur **Créer le compte et continuer** ou, si vous avez déjà un compte EntropIA Web, sur **J’ai déjà un compte**. Une fenêtre s’ouvre dans EntropIA : saisissez vos informations et approuvez la connexion. EntropIA vous indique que vous êtes connecté.
 3. Dans **Vers quel site l’envoyer ?**, choisissez l’un des vôtres ou **Créer un nouveau site** et écrivez son nom.
-4. Cliquez sur **Envoyer vers mon site**. Une fois l’envoi terminé, **Voir le rendu** ouvre le chapitre.
+4. Cliquez sur **Envoyer vers mon site**. Une fois l’envoi terminé, **Voir le rendu** ouvre le chapitre tel qu’il sera lu, avec **Editar esta página** pour le modifier ou l’afficher au public.
 
 Le manuscrit arrive comme **chapitre masqué** : personne ne le voit tant que vous ne l’avez pas publié sur le web. Si vous le renvoyez vers le même site, ce chapitre est mis à jour ; s’il était déjà publié, la modification est mise en ligne immédiatement. Les citations sont envoyées comme notes de bas de page, comme dans le téléchargement HTML.
 

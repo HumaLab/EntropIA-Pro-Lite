@@ -993,9 +993,9 @@ Las colecciones a las que está vinculado el manuscrito no se comparten: cada un
 
 Esta opción es para el equipo de HLab: manda el manuscrito al blog de hlab.com.ar sin copiar y pegar.
 
-1. Pulsá **Compartir o enviar a mi sitio** en la barra del manuscrito y elegí **Enviar a hlab.com.ar**. Aparece en los equipos donde ya se guardó la clave del equipo.
-2. Si el sitio rechaza la clave guardada, pegá la **Clave para publicar en hlab.com.ar** que te pasó el equipo y pulsá **Guardar clave**. Queda guardada en el almacén de claves del sistema.
-3. Pulsá **Enviar a hlab.com.ar**. Cuando termina aparece **Listo** y **Abrir en el panel** lleva al artículo en el panel de administración del sitio.
+1. Pulsá **Compartir o enviar a mi sitio** en la barra del manuscrito y elegí **Enviar a mi sitio**. Si es la primera vez, conectá tu cuenta de EntropIA Web.
+2. En **¿A qué sitio lo mandamos?** elegí **Blog del HLab**. Aparece solo si tu cuenta es de administrador del sitio: no hace falta ninguna clave.
+3. Pulsá **Enviar a mi sitio**. Cuando termina, **Ver cómo queda** abre el artículo como se va a leer, con **Editar o publicar** para ir al panel del sitio.
 
 El primer envío llega como **borrador oculto**: nadie lo ve hasta que se publica desde el panel del sitio, donde también se eligen la categoría y la imagen. Si volvés a enviar el mismo manuscrito, se actualizan el título y el texto; si ya estaba publicado, el cambio sale al aire en el momento. Las citas se envían como notas al pie, igual que en la descarga HTML. El sitio no conserva la alineación de los párrafos.
 
@@ -1007,7 +1007,7 @@ Sirve para mostrar los resultados de tu investigación en un sitio propio, sin c
 1. Pulsá **Compartir o enviar a mi sitio** en la barra del manuscrito y elegí **Enviar a mi sitio**.
 2. La primera vez, pulsá **Crear cuenta y seguir** o, si ya tenés una de EntropIA Web, **Ya tengo cuenta**. Se abre una ventana dentro de EntropIA: completá tus datos y aprobá la conexión con **Conectar**. EntropIA avisa que ya estás conectado.
 3. En **¿A qué sitio lo mandamos?**, elegí uno de los tuyos o **Crear un sitio nuevo** y escribí su nombre.
-4. Pulsá **Enviar a mi sitio**. Cuando termina, **Ver cómo queda** abre el capítulo.
+4. Pulsá **Enviar a mi sitio**. Cuando termina, **Ver cómo queda** abre el capítulo como se va a leer, con **Editar esta página** para cambiarlo o mostrarlo al público.
 
 El manuscrito llega como un **capítulo oculto**: nadie lo ve hasta que lo publicás desde la web. Si lo volvés a enviar al mismo sitio, se actualiza ese capítulo; si ya estaba publicado, el cambio sale al aire en el momento. Las citas se envían como notas al pie, igual que en la descarga HTML.
 

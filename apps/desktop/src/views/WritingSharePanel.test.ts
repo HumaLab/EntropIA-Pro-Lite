@@ -1,12 +1,8 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { invoke, settingsGet } = vi.hoisted(() => ({ invoke: vi.fn(), settingsGet: vi.fn() }))
+const { invoke } = vi.hoisted(() => ({ invoke: vi.fn() }))
 vi.mock('@tauri-apps/api/core', () => ({ invoke: (...args: unknown[]) => invoke(...args) }))
-vi.mock('$lib/settings', async (original) => ({
-  ...(await original<typeof import('$lib/settings')>()),
-  settingsGet: (...args: unknown[]) => settingsGet(...args),
-}))
 
 import WritingShareMenu from './WritingShareMenu.svelte'
 import WritingSharePanel from './WritingSharePanel.svelte'
@@ -55,7 +51,6 @@ const sent = () =>
 describe('WritingSharePanel: publish to my site', () => {
   beforeEach(() => {
     invoke.mockReset()
-    settingsGet.mockReset().mockResolvedValue(null)
   })
 
   it('sends to the site that already has the manuscript', async () => {
@@ -75,10 +70,37 @@ describe('WritingSharePanel: publish to my site', () => {
       html: '<p>Texto</p>',
       siteId: 12,
       newSite: null,
+      blog: false,
     })
     await fireEvent.click(screen.getByRole('button', { name: 'Ver cómo queda' }))
     expect(get(webPeek)).toEqual({ url: chapter.url })
     webPeek.set(null)
+  })
+
+  it('offers the HLab blog only to an account that may write there', async () => {
+    const replies = (blog: unknown) => ({
+      entropia_web_sites: {
+        cuenta: 'yo@ejemplo.org',
+        sitios: [{ ...site, tiene_documento: false }],
+        blog,
+      },
+      entropia_web_publish_writing: { ...chapter, sitio: 'Blog del HLab' },
+    })
+    answer(replies(null))
+    const { unmount } = open()
+    await fireEvent.click(await screen.findByRole('button', { name: 'Mi tesis' }))
+    const names = screen.getAllByRole('menuitemradio').map((option) => option.textContent?.trim())
+    expect(names).toEqual(['Mi tesis', 'Crear un sitio nuevo'])
+    unmount()
+
+    // Already sent there: it comes chosen.
+    answer(replies({ tiene_documento: true }))
+    open()
+    expect(await screen.findByText('Blog del HLab')).toBeInTheDocument()
+    await send()
+    await waitFor(() =>
+      expect(sent()[0]?.[1]).toMatchObject({ siteId: null, newSite: null, blog: true })
+    )
   })
 
   it('offers a new site, named after the manuscript, to someone who has none', async () => {
@@ -124,7 +146,7 @@ describe('WritingSharePanel: publish to my site', () => {
         connected
           ? Promise.resolve({ cuenta: 'yo@ejemplo.org', sitios: [site] })
           : Promise.reject('entropia_web_not_connected'),
-      entropia_web_connect_url: 'https://hlab.com.ar/conectar-entropia/x',
+      entropia_web_connect_url: 'https://hlab.com.ar/conectar-entropia/x?puerto=50123',
       entropia_web_connect: () => {
         connected = true
         return Promise.resolve('yo@ejemplo.org')
@@ -141,7 +163,7 @@ describe('WritingSharePanel: publish to my site', () => {
   })
 
   it('opens the sign-up for a new account, and brings a closed window back', async () => {
-    const page = 'https://hlab.com.ar/conectar-entropia/x'
+    const page = 'https://hlab.com.ar/conectar-entropia/x?puerto=50123'
     answer({
       entropia_web_sites: () => Promise.reject('entropia_web_not_connected'),
       entropia_web_connect_url: page,
@@ -151,7 +173,7 @@ describe('WritingSharePanel: publish to my site', () => {
     const create = await screen.findByRole('button', { name: 'Crear cuenta y seguir' })
     await waitFor(() => expect(create).toBeEnabled())
     await fireEvent.click(create)
-    await waitFor(() => expect(get(webPeek)?.url).toBe(`${page}?cuenta=nueva`))
+    await waitFor(() => expect(get(webPeek)?.url).toBe(`${page}&cuenta=nueva`))
     webPeek.set(null)
     await fireEvent.click(screen.getByRole('button', { name: 'Ya tengo cuenta' }))
     await waitFor(() => expect(get(webPeek)?.url).toBe(page))
@@ -159,22 +181,13 @@ describe('WritingSharePanel: publish to my site', () => {
 })
 
 describe('WritingShareMenu', () => {
-  it('lists the choices, with the HLab blog only where its key was saved', async () => {
-    settingsGet.mockReset().mockResolvedValue(null)
+  it('lists the two choices', async () => {
     const onselect = vi.fn()
-    const { unmount } = render(WritingShareMenu, { mode: null, onselect })
+    render(WritingShareMenu, { mode: null, onselect })
     await fireEvent.click(screen.getByRole('button', { name: 'Compartir o enviar a mi sitio' }))
     expect(screen.getAllByRole('menuitem')).toHaveLength(2)
     await fireEvent.click(screen.getByRole('menuitem', { name: 'Enviar a mi sitio' }))
     expect(onselect).toHaveBeenCalledWith('site')
-    unmount()
-
-    settingsGet.mockResolvedValue('clave')
-    render(WritingShareMenu, { mode: null, onselect })
-    await fireEvent.click(screen.getByRole('button', { name: 'Compartir o enviar a mi sitio' }))
-    expect(
-      await screen.findByRole('menuitem', { name: 'Enviar a hlab.com.ar' })
-    ).toBeInTheDocument()
   })
 })
 
@@ -198,7 +211,6 @@ describe('WritingSharePanel: share with another account', () => {
   beforeEach(() => {
     invoke.mockReset()
     onmode.mockReset()
-    settingsGet.mockReset().mockResolvedValue(null)
     syncStore.reset()
   })
 

@@ -46,7 +46,6 @@ pub(crate) const KEY_SETTINGS: &[(&str, &str)] = &[
     ("assemblyai_api_key", "AssemblyAI"),
     ("glm_ocr_api_key", "GLM-OCR"),
     ("zotero_api_key", "Zotero"),
-    ("hlab_publish_key", "hlab"),
     ("entropia_web_key", "EntropIA Web"),
 ];
 

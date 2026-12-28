@@ -29,7 +29,7 @@ describe('publishToEntropiaWeb', () => {
       }
       if (command === 'entropia_web_connect_url') {
         expect(args.code).toMatch(/^[0-9a-f]{48}$/)
-        return Promise.resolve(`https://hlab.com.ar/conectar-entropia/${args.code}`)
+        return Promise.resolve(`https://hlab.com.ar/conectar-entropia/${args.code}?puerto=50123`)
       }
       if (command === 'entropia_web_connect') {
         connected = true

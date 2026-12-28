@@ -6,11 +6,9 @@ import type { StyleSource } from './writing-csl'
 import { exportDocument, isExportFailure } from './writing-export'
 
 /**
- * Sharing a manuscript with another account and sending it to the hlab.com.ar
- * blog (T-33). Sharing is the sync server's (EntropIA-Cloud "Documentos
- * compartidos de Escritura"); publishing is the site's
- * `PUT /api/escritura/posts/{documento}`, reached through the backend so the
- * key never leaves the system credential store.
+ * Sharing a manuscript with another account (T-33), through the sync server
+ * (EntropIA-Cloud "Documentos compartidos de Escritura"), and the HTML that
+ * goes to EntropIA Web (`entropia-web.ts`).
  */
 
 export interface WritingShare {
@@ -18,13 +16,6 @@ export interface WritingShare {
   owner_email: string
   members: string[]
   is_owner: boolean
-}
-
-export interface PublishedPost {
-  url: string
-  admin_url: string
-  is_active: boolean
-  created: boolean
 }
 
 /** `null` when the server predates sharing: the Share section stays hidden. */
@@ -73,12 +64,4 @@ export async function articleHtml(
 export function bodyOf(page: string): string {
   const body = /<body>\n?([\s\S]*?)\n?<\/body>/.exec(page)?.[1] ?? page
   return body.trim()
-}
-
-export function publishToHlab(
-  documentId: string,
-  title: string,
-  html: string
-): Promise<PublishedPost> {
-  return invoke<PublishedPost>('writing_publish_hlab', { documentId, title, html })
 }

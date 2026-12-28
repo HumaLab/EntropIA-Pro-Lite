@@ -191,7 +191,7 @@ impl Shared {
         let browser = self.browser();
         match tab.and_then(|id| browser.typed.get(&id)) {
             Some(typed) if typed == url => NavigationKind::Typed,
-            _ if crate::writing::publish::is_dev_site(url) => NavigationKind::Typed,
+            _ if crate::entropia_web::is_dev_site(url) => NavigationKind::Typed,
             _ => NavigationKind::Navigation,
         }
     }
@@ -395,6 +395,11 @@ fn download_finished(
 /// navigation of a tab moves that tab's address; one inside a popup only
 /// reports why it was refused, so a popup never rewrites the address bar.
 fn navigation_allowed(app: &AppHandle, shared: &Shared, origin: Origin, target: &Url) -> bool {
+    // The approval of «Conectar» comes back to this computer: it is for
+    // EntropIA, and the page stays where it is.
+    if crate::entropia_web::take_approval(target) {
+        return false;
+    }
     match url_policy::check_url(target, shared.kind_for(origin.tab(), target)) {
         Ok(()) => {
             if let Origin::Tab(id) = origin {
