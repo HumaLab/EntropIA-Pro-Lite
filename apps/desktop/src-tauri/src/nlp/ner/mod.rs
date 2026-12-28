@@ -360,16 +360,6 @@ pub(crate) fn surviving_mentions(
     Ok((empty || !entities.is_empty()).then(|| unique_entities(entities)))
 }
 
-pub(crate) fn replace_local_entities(
-    tx: &rusqlite::Transaction<'_>,
-    item: &str,
-    asset: Option<&str>,
-    mut entities: Vec<Entity>,
-) -> rusqlite::Result<()> {
-    filter_protected(tx, item, asset, &mut entities)?;
-    write_local_entities(tx, item, asset, &entities)
-}
-
 pub(crate) fn write_local_entities(
     tx: &rusqlite::Transaction<'_>,
     item: &str,
