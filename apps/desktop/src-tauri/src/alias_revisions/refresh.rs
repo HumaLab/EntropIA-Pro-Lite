@@ -19,18 +19,32 @@ pub(super) struct Job {
     token: i64,
 }
 
+pub(super) fn high_water(db: &Connection) -> Result<i64> {
+    db.query_row(
+        "SELECT coalesce(max(change_id),0) FROM alias_revision_changes",
+        [],
+        |row| row.get(0),
+    )
+}
+
 #[cfg(any(feature = "local-ml", test))]
 impl Queue {
+    #[cfg(test)]
+    pub(super) fn poll(&mut self, db: &Connection) -> Result<Vec<Job>> {
+        self.poll_through(db, high_water(db)?)
+    }
+
     // One quiet polling interval per scope. Advance even on inference failure:
     // the completion stays absent for explicit action or a future startup.
-    pub(super) fn poll(&mut self, db: &Connection) -> Result<Vec<Job>> {
+    pub(super) fn poll_through(&mut self, db: &Connection, token: i64) -> Result<Vec<Job>> {
         let mut stmt = db.prepare(
             "SELECT item_id, CASE WHEN reason IS NOT 'asset_layout' THEN asset_id END AS page,
                     max(change_id) FROM alias_revision_changes
-             WHERE change_id > ?1 GROUP BY item_id, page ORDER BY max(change_id)",
+             WHERE change_id > ?1 AND change_id <= ?2
+             GROUP BY item_id, page ORDER BY max(change_id)",
         )?;
         let mut next = HashMap::new();
-        let mut rows = stmt.query([self.cursor])?;
+        let mut rows = stmt.query([self.cursor, token])?;
         let mut cursor = self.cursor;
         while let Some(row) = rows.next()? {
             let item: String = row.get(0)?;
@@ -149,49 +163,93 @@ pub(super) fn run(
 
 pub(crate) fn start(app: tauri::AppHandle, path: PathBuf) {
     std::thread::spawn(move || {
-        let Ok(db) = crate::db::open::open_archive_connection(&path) else {
-            log::warn!("Alias revision watcher unavailable");
-            return;
-        };
+        watch(
+            &path,
+            || {
+                let _ = app.emit("alias-revisions-changed", ());
+            },
+            || {
+                std::thread::sleep(Duration::from_secs(2));
+                true
+            },
+            #[cfg(feature = "local-ml")]
+            crate::db::open::open_archive_connection,
+            #[cfg(feature = "local-ml")]
+            |text| ner::spacy::extract_mentions_with_spacy(&app, &path, text, &[]),
+        );
+    });
+}
+
+pub(super) fn watch(
+    path: &std::path::Path,
+    notify: impl Fn() + Sync,
+    mut wait: impl FnMut() -> bool,
+    #[cfg(feature = "local-ml")] mut open_worker: impl FnMut(&std::path::Path) -> std::result::Result<Connection, String>
+        + Send,
+    #[cfg(feature = "local-ml")] mut extract: impl FnMut(&str) -> std::result::Result<Vec<Entity>, String>
+        + Send,
+) {
+    let Ok(db) = crate::db::open::open_archive_connection(path) else {
+        log::warn!("Alias revision watcher unavailable");
+        return;
+    };
+    std::thread::scope(|_scope| {
         #[cfg(feature = "local-ml")]
-        let (mut db, mut queue) = (db, Queue::default());
+        let wake = {
+            let (wake, ticks) = std::sync::mpsc::sync_channel(1);
+            let notify = &notify;
+            _scope.spawn(move || {
+                let mut ticks = ticks.into_iter();
+                let mut warned = false;
+                let (mut db, first) = loop {
+                    let Some(token) = ticks.next() else { return };
+                    if let Ok(db) = open_worker(path) {
+                        break (db, token);
+                    }
+                    if !warned {
+                        log::warn!("Local Alias refresh unavailable; retrying on watcher ticks");
+                        warned = true;
+                    }
+                };
+                let mut queue = Queue::default();
+                for token in std::iter::once(first).chain(ticks) {
+                    if token == queue.cursor && queue.settling.is_empty() {
+                        continue;
+                    }
+                    let Ok(jobs) = queue.poll_through(&db, token) else {
+                        log::warn!("Alias revision scan failed");
+                        continue;
+                    };
+                    for job in jobs {
+                        match run(&mut db, &job, &mut extract) {
+                            Ok(true) => notify(),
+                            Ok(false) => (),
+                            Err(_) => {
+                                log::warn!("Local Alias refresh pending for revision {}", job.token)
+                            }
+                        }
+                    }
+                }
+            });
+            wake
+        };
+
         let mut seen = 0_i64;
         loop {
             // Lite only watches the high-water mark; it never reads source text.
-            let latest = db.query_row(
-                "SELECT coalesce(max(change_id),0) FROM alias_revision_changes",
-                [],
-                |row| row.get::<_, i64>(0),
-            );
-            if let Ok(token) = latest {
+            if let Ok(token) = high_water(&db) {
                 if token != seen {
                     seen = token;
-                    let _ = app.emit("alias-revisions-changed", ());
+                    notify();
                 }
+                // One pending tick suffices. Each scan stops at its tick's high-water
+                // mark so a delayed tick cannot start settling a later edit.
                 #[cfg(feature = "local-ml")]
-                if queue.cursor != seen || !queue.settling.is_empty() {
-                    match queue.poll(&db) {
-                        Ok(jobs) => {
-                            for job in jobs {
-                                match run(&mut db, &job, |text| {
-                                    ner::spacy::extract_mentions_with_spacy(&app, &path, text, &[])
-                                }) {
-                                    Ok(true) => {
-                                        let _ = app.emit("alias-revisions-changed", ());
-                                    }
-                                    Ok(false) => (),
-                                    Err(_) => log::warn!(
-                                        "Local Alias refresh pending for revision {}",
-                                        job.token
-                                    ),
-                                }
-                            }
-                        }
-                        Err(_) => log::warn!("Alias revision scan failed"),
-                    }
-                }
+                let _ = wake.try_send(token);
             }
-            std::thread::sleep(Duration::from_secs(2));
+            if !wait() {
+                break;
+            }
         }
     });
 }

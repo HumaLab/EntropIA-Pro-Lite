@@ -3,7 +3,10 @@ use super::*;
 use crate::nlp::ner::types::{Entity, EntitySource, EntityType};
 
 fn archive() -> Result<Connection> {
-    let mut db = Connection::open_in_memory()?;
+    seed(Connection::open_in_memory()?)
+}
+
+fn seed(mut db: Connection) -> Result<Connection> {
     crate::db::repairs::migrate_archive(&mut db).unwrap();
     db.execute_batch(
         "INSERT INTO collections(id,name,created_at,updated_at) VALUES ('c','C',1,1);
@@ -39,6 +42,122 @@ fn place(value: &str) -> Entity {
         source: EntitySource::RuleBased,
         model_name: None,
     }
+}
+
+#[cfg(feature = "local-ml")]
+#[test]
+fn watcher_notifies_second_edit_while_inference_is_held() -> Result<()> {
+    use std::sync::mpsc::{channel, RecvTimeoutError};
+    use std::time::Duration;
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("test.sqlite");
+    let db = seed(crate::db::open::open_archive_connection(&path).unwrap())?;
+    let (events, event) = channel();
+    let (inputs, input) = channel();
+    let (release, held) = channel();
+    let (stop, stopped) = channel();
+    let timeout = Duration::from_secs(5);
+    let watcher = std::thread::spawn(move || {
+        watch(
+            &path,
+            || events.send(()).unwrap(),
+            || {
+                matches!(
+                    stopped.recv_timeout(Duration::from_millis(20)),
+                    Err(RecvTimeoutError::Timeout)
+                )
+            },
+            crate::db::open::open_archive_connection,
+            move |text| {
+                inputs.send(text.to_owned()).unwrap();
+                if text == "edit" {
+                    held.recv_timeout(timeout * 3).unwrap();
+                }
+                Ok(vec![place(text)])
+            },
+        );
+    });
+    event.recv_timeout(timeout).expect("startup notification");
+    assert_eq!(input.recv_timeout(timeout).unwrap(), "edit");
+    db.execute_batch("UPDATE extractions SET text_content='Roma' WHERE id='x'")?;
+    let second = event.recv_timeout(timeout);
+    let before_release = values(&db)?;
+    release.send(()).unwrap();
+    if second.is_ok() {
+        assert_eq!(input.recv_timeout(timeout).unwrap(), "Roma");
+        event
+            .recv_timeout(timeout)
+            .expect("postcommit notification");
+        assert_eq!(values(&db)?, "M,N,Roma,other");
+    }
+    stop.send(()).unwrap();
+    assert_eq!(
+        event.recv_timeout(timeout),
+        Err(RecvTimeoutError::Disconnected)
+    );
+    watcher.join().unwrap();
+    second.expect("second edit must notify before inference is released");
+    assert_eq!(before_release, "M,N,old,other");
+    assert!(input.try_recv().is_err());
+    Ok(())
+}
+
+#[cfg(feature = "local-ml")]
+#[test]
+fn watcher_retries_worker_open_on_ticks_and_settles_latest_edit() -> Result<()> {
+    use std::sync::mpsc::channel;
+    use std::time::Duration;
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("test.sqlite");
+    let db = seed(crate::db::open::open_archive_connection(&path).unwrap())?;
+    let (events, event) = channel();
+    let (opens, opened) = channel();
+    let timeout = Duration::from_secs(5);
+    let mut tick = 0;
+    let mut attempts = 0;
+    let mut inputs = Vec::new();
+    watch(
+        &path,
+        || events.send(()).unwrap(),
+        || {
+            tick += 1;
+            if tick <= 2 {
+                event.recv_timeout(timeout).expect("edit notification");
+            }
+            if tick <= 3 {
+                assert_eq!(opened.recv_timeout(timeout).expect("worker open"), tick);
+                assert_eq!(values(&db).unwrap(), "M,N,old,other");
+                if tick == 1 {
+                    db.execute_batch("UPDATE extractions SET text_content='Roma' WHERE id='x'")
+                        .unwrap();
+                }
+                return true;
+            }
+            event
+                .recv_timeout(timeout)
+                .expect("postcommit notification");
+            false
+        },
+        |path| {
+            attempts += 1;
+            opens.send(attempts).unwrap();
+            if attempts <= 2 {
+                return Err("temporarily unavailable".into());
+            }
+            crate::db::open::open_archive_connection(path)
+        },
+        |text| {
+            inputs.push(text.to_owned());
+            Ok(vec![place(text)])
+        },
+    );
+    assert_eq!(attempts, 3);
+    assert_eq!(inputs, ["Roma"]);
+    assert_eq!(values(&db)?, "M,N,Roma,other");
+    assert!(event.try_recv().is_err());
+    Ok(())
 }
 
 #[test]
@@ -201,6 +320,39 @@ fn mixed_evidence_extracts_changed_page_only_once() -> Result<()> {
         |r| r.get(0),
     )?;
     assert_eq!(count, 1);
+    Ok(())
+}
+
+#[test]
+fn delayed_wake_cannot_start_the_quiet_interval_for_later_edits() -> Result<()> {
+    let mut db = archive()?;
+    let mut queue = Queue::default();
+    let queued = high_water(&db)?;
+    assert!(queue.poll_through(&db, queued)?.is_empty());
+
+    // This tick was queued before the burst, but consumed after it.
+    db.execute_batch(
+        "UPDATE extractions SET text_content='Lima' WHERE id='x';
+         UPDATE extractions SET text_content='Roma' WHERE id='x';",
+    )?;
+    for job in queue.poll_through(&db, queued)? {
+        assert!(!run(&mut db, &job, |_| panic!("obsolete input")).unwrap());
+    }
+    let latest = high_water(&db)?;
+    assert!(queue.poll_through(&db, latest)?.is_empty());
+    assert_eq!(values(&db)?, "M,N,old,other");
+
+    let mut inputs = Vec::new();
+    for job in queue.poll_through(&db, latest)? {
+        run(&mut db, &job, |text| {
+            inputs.push(text.to_owned());
+            Ok(vec![place(text)])
+        })
+        .unwrap();
+    }
+    assert_eq!(inputs, ["Roma"]);
+    assert_eq!(values(&db)?, "M,N,Roma,other");
+    assert!(queue.poll_through(&db, latest)?.is_empty());
     Ok(())
 }
 
