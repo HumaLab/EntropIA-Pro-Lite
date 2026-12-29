@@ -976,9 +976,9 @@ The collections the manuscript is linked to are not shared: each person sees onl
 
 This option is for the HLab team: it sends the manuscript to the hlab.com.ar blog without copying and pasting.
 
-1. Click **Share or send to my site** on the manuscript bar and choose **Send to hlab.com.ar**. It appears on computers where the team's key was already saved.
-2. If the site rejects the saved key, paste the **Key for publishing to hlab.com.ar** the team gave you and click **Save key**. It is stored in the system keyring.
-3. Click **Send to hlab.com.ar**. When it finishes you see **Ready** and **Open in the admin panel** takes you to the article in the site's administration panel.
+1. Click **Share or send to my site** on the manuscript bar and choose **Send to my site**. The first time, connect your EntropIA Web account.
+2. In **Which site should it go to?** choose **HLab blog**. It appears only if your account is an administrator of the site: no key is needed.
+3. Click **Send to my site**. When it finishes, **See how it looks** opens the article as it will be read, with **Editar o publicar** to go to the site's panel.
 
 The first send arrives as a **hidden draft**: nobody sees it until it is published from the site panel, where the category and image are also chosen. If you send the same manuscript again, the title and text are updated; if it was already published, the change goes live immediately. Citations are sent as footnotes, as in the HTML download. The site does not keep paragraph alignment.
 
@@ -990,7 +990,7 @@ Use it to show your research results on a site of your own, without copying and 
 1. Click **Share or send to my site** on the manuscript bar and choose **Send to my site**.
 2. The first time, click **Create account and continue** or, if you already have an EntropIA Web account, **I have an account**. A window opens inside EntropIA: fill in your details and approve the connection. EntropIA tells you that you are connected.
 3. Under **Which site should it go to?**, choose one of yours or **Create a new site** and type its name.
-4. Click **Send to my site**. When it finishes, **See how it looks** opens the chapter.
+4. Click **Send to my site**. When it finishes, **See how it looks** opens the chapter as it will be read, with **Editar esta página** to change it or show it to the public.
 
 The manuscript arrives as a **hidden chapter**: nobody sees it until you publish it on the web. If you send it to the same site again, that chapter is updated; if it was already published, the change goes live immediately. Citations are sent as footnotes, as in the HTML download.
 

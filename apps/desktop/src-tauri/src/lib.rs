@@ -1923,7 +1923,6 @@ pub fn run() {
             processing::commands::processing_list_tasks,
             processing::commands::processing_get_task,
             writing::commands::writing_is_ready,
-            writing::publish::writing_publish_hlab,
             entropia_web::entropia_web_connect_url,
             entropia_web::entropia_web_connect,
             entropia_web::entropia_web_publish,

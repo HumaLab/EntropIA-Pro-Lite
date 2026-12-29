@@ -4373,7 +4373,7 @@
 - «Restaurar «{title}»»
 - ««{title}» volvió a la lista.»
 
-### Varios (1/10)
+### Varios (1/9)
 
 - «(sin verificar)» `writing.zoteroLibraryUnverified`
 - «1 pieza de contexto enviada» `writing.agentSentCount.one`
@@ -4381,7 +4381,6 @@
 - «<1 min» `writing.zoteroEtaUnderMinute`
 - «Abrir en Zotero» `writing.zoteroDetailOpenInZotero`
 - «Abrir en Zotero todavía está en verificación en esta versión. Probá de nuevo más tarde.» `writing.zoteroDetailOpenPending`
-- «Abrir en el panel» `writing.publishOpenAdmin`
 - «Abrir la fuente» `writing.sourceOpen`
 - «Abrí un documento para insertar la cita.» `writing.zoteroNoDocument`
 - «Abrí un documento para insertar la nota.» `writing.notesNoDocument`
@@ -4411,6 +4410,7 @@
 - «Bibliografía» `writing.exportBibliography`
 - «Biblioteca» `writing.zoteroLibrary`
 - «Biblioteca al día» `writing.zoteroBibliographySyncUpToDate`
+- «Blog del HLab» `writing.siteBlog`
 - «Buscando cambios en Zotero…» `writing.zoteroSyncing`
 - «Buscando en tus notas…» `writing.agentSearchingNotes`
 - «Buscando evidencia en el corpus…» `writing.agentSearching`
@@ -4422,7 +4422,7 @@
 - «Buscá en tus colecciones para citar una fuente.» `writing.corpusStart`
 - «Buscá entre tus notas para citarlas o vincularlas.» `writing.notesStart`
 
-### Varios (2/10)
+### Varios (2/9)
 
 - «Búsqueda por significado no disponible: sin espacio semántico activo. Solo se muestran coincidencias de texto.» `writing.zoteroSemanticLexicalOnly`
 - «Cambios pendientes» `writing.status.pending`
@@ -4432,7 +4432,6 @@
 - «Cita insertada en el manuscrito.» `writing.corpusInserted, writing.zoteroCited`
 - «Citar» `writing.zoteroCite`
 - «Citas del corpus» `writing.exportCitations`
-- «Clave para publicar en hlab.com.ar» `writing.publishKey`
 - «Colecciones» `writing.zoteroDetailCollections`
 - «Comentario» `writing.exportCiteComment`
 - «Compartido» `writing.shared`
@@ -4464,10 +4463,10 @@
 - «El texto queda independiente: si la nota cambia después, tu documento no.» `writing.notesCopyHelp`
 - «El texto sobre el que se hizo esta propuesta cambió desde entonces. Revisala de nuevo antes de aplicarla; también podés descartarla.» `writing.agentTargetChanged`
 - «El vínculo queda vivo: si la nota cambia, te lo avisamos sin tocar tu texto.» `writing.notesLinkHelp`
-
-### Varios (3/10)
-
 - «Elegí una acción» `writing.agentPick`
+
+### Varios (3/9)
+
 - «Elegí una versión para verla.» `writing.historyPick`
 - «Eliminar» `writing.discardConfirm`
 - «Eliminar la sección» `writing.sectionDeleteConfirm`
@@ -4478,7 +4477,6 @@
 - «En pausa: la API local de Zotero está apagada. Activala en Zotero y volvé a sincronizar.» `writing.zoteroBibliographySyncApiDisabled`
 - «En pausa: {detail}» `writing.zoteroBibliographySyncPaused`
 - «Enlace» `writing.zoteroDetailUrl`
-- «Enviar a hlab.com.ar» `writing.publishSend, writing.publishTitle`
 - «Enviar a mi sitio» `writing.siteSend, writing.siteTitle`
 - «Enviar mi texto oculto a mi sitio de EntropIA Web para previsualizar cómo quedaría en un sitio web.» `writing.siteHint`
 - «Enviar otra vez» `writing.siteAgain`
@@ -4501,12 +4499,12 @@
 - «Etiquetas» `writing.zoteroDetailTags`
 - «Exacto: {words}» `writing.searchFoundExact`
 - «Exportando…» `writing.exportRunning`
-
-### Varios (4/10)
-
 - «Falta la credencial de OpenRouter. Cargala en Configuración y el agente queda disponible.» `writing.agentNoCredential`
 - «Fecha» `writing.zoteroDetailDate`
 - «Ficha de la obra» `writing.zoteroDetailTitle`
+
+### Varios (4/9)
+
 - «Fichas {worksDone}/{worksTotal} · Pasajes {passagesDone}/{passagesTotal}» `writing.zoteroBibliographySyncIndexingNoEta`
 - «Fichas {worksDone}/{worksTotal} · Pasajes {passagesDone}/{passagesTotal} · {blocked} en espera: {reason}» `writing.zoteroBibliographySyncBlockedBacklog`
 - «Fichas {worksDone}/{worksTotal} · Pasajes {passagesDone}/{passagesTotal} · ~{eta} restantes» `writing.zoteroBibliographySyncIndexing`
@@ -4519,7 +4517,6 @@
 - «Guardado automático» `writing.historyAuto`
 - «Guardado en {path}» `writing.exportSaved`
 - «Guardando» `writing.status.saving`
-- «Guardar clave» `writing.publishSaveKey`
 - «Guardar la selección como nota» `writing.noteCreate`
 - «Historial de versiones» `writing.historyTitle`
 - «ID» `writing.zoteroLibraryId`
@@ -4541,11 +4538,11 @@
 - «La otra persona lo recibe en su próxima sincronización y los cambios de cada uno le llegan al otro.» `writing.shareHint`
 - «La propuesta repite el pasaje» `writing.agentEchoRepeat`
 - «La selección tiene una cita. El agente no la recibe, y al reemplazar el pasaje se quita: usá «Insertar debajo» para conservarla.» `writing.agentCitationsLeftOut.one`
-
-### Varios (5/10)
-
 - «La selección tiene {count} citas. El agente no las recibe, y al reemplazar el pasaje se quitan: usá «Insertar debajo» para conservarlas.» `writing.agentCitationsLeftOut`
 - «La sincronización falló: Zotero devolvió una respuesta que no se pudo leer. Probá de nuevo.» `writing.zoteroBibliographySyncBadAnswer`
+
+### Varios (5/9)
+
 - «La sincronización falló: Zotero no responde. Abrí Zotero y volvé a sincronizar.» `writing.zoteroBibliographySyncNoAnswer`
 - «La sincronización falló: esa biblioteca no existe en este Zotero.» `writing.zoteroBibliographySyncNoLibrary`
 - «La sincronización se canceló.» `writing.zoteroBibliographySyncCancelled`
@@ -4554,9 +4551,7 @@
 - «Leyendo la ficha…» `writing.zoteroDetailLoading`
 - «Listo» `writing.citeDone`
 - «Listo, ya estás conectado. Elegí el sitio y envialo.» `writing.siteConnected`
-- «Listo: el artículo está en hlab.com.ar.» `writing.publishDone`
 - «Listo: {email} lo recibe en su próxima sincronización.» `writing.shareDone`
-- «Llega como borrador oculto. Si ya estaba publicado, el cambio sale al aire.» `writing.publishHint`
 - «Lo seleccionado» `writing.agentWillSend`
 - «Localizador» `writing.citeLocator`
 - «Línea» `writing.locatorLine`
@@ -4575,14 +4570,14 @@
 - «No disponible» `writing.agentUnavailable`
 - «No hay espacio para el esquema con este ancho.» `writing.outlineNoRoom`
 - «No hay sugerencias pendientes.» `writing.agentNonePending`
-
-### Varios (6/10)
-
 - «No hay un modelo de chat configurado, así que el agente no puede proponer nada. Escribir a mano sigue funcionando igual.» `writing.agentNoModel`
 - «No se aprobó la conexión. Probá de nuevo.» `writing.siteConnectTimeout`
 - «No se exportó nada. DOCX debe conservar {elements}, y con esta configuración se perdería. Corregilo o elegí otro formato.» `writing.exportRefused`
 - «No se pierde nada: lo que tenés ahora queda guardado como otra versión.» `writing.historyRestoreHint`
 - «No se pudo comprobar que la fuente siga igual.» `writing.sourceUnverifiable`
+
+### Varios (6/9)
+
 - «No se pudo comprobar si la nota sigue igual.» `writing.noteUnverifiable`
 - «No se pudo leer el estado de la sincronización: {detail}» `writing.zoteroBibliographySyncUnreadable`
 - «No se pudo ubicar esa selección en el texto original. Probá seleccionando un poco distinto.» `writing.corpusSelectionUnmapped`
@@ -4607,9 +4602,6 @@
 - «Procesando «{title}» · ~{eta} restantes» `writing.zoteroBibliographyCurrentEta`
 - «Procesando «{title}»: página {done} de {total}» `writing.zoteroBibliographyCurrentPages`
 - «Procesando «{title}»: página {done} de {total} · ~{eta} restantes» `writing.zoteroBibliographyCurrentPagesEta`
-
-### Varios (7/10)
-
 - «Publicación» `writing.zoteroDetailPublication`
 - «Página» `writing.locatorPage`
 - «Página {page}» `writing.corpusPage`
@@ -4621,6 +4613,9 @@
 - «Recuperación disponible» `writing.status.recovery`
 - «Reemplazar» `writing.agentReplace`
 - «Referencia breve» `writing.exportCiteInline`
+
+### Varios (7/9)
+
 - «Reintentar» `writing.retrySave, writing.zoteroDetailRetry`
 - «Renombrar la sección» `writing.sectionRename`
 - «Restaurar esta versión» `writing.historyRestore`
@@ -4647,9 +4642,6 @@
 - «Sincronizada. Obras nuevas o actualizadas: {works}. Adjuntos nuevos: {attachments}.» `writing.zoteroBibliographySyncDone`
 - «Sincronizado el {date}» `writing.zoteroDetailSynced`
 - «Sincronizando…» `writing.zoteroBibliographySyncRunning`
-
-### Varios (8/10)
-
 - «Sincronizando… {done} de {total} obras» `writing.zoteroBibliographySyncRunningOf`
 - «Sincronizar biblioteca» `writing.zoteroBibliographySync`
 - «Sobre qué se apoya» `writing.agentEvidence`
@@ -4657,6 +4649,9 @@
 - «Solicitando la sincronización…» `writing.zoteroBibliographySyncRequesting`
 - «Solicitud aceptada. Consultando el estado…» `writing.zoteroBibliographySyncRequested`
 - «Solo las colecciones de este documento.» `writing.notesScoped`
+
+### Varios (8/9)
+
 - «Solo «{title}» vuelve a esta versión; el resto del manuscrito queda como está, y lo que cambia se guarda como otra versión.» `writing.historyRestoreSectionHint`
 - «Subiendo a la nube antes de compartir. La primera vez puede tardar: podés seguir trabajando, sin cerrar este panel.» `writing.shareUploading`
 - «Subir la sección» `writing.sectionUp`
@@ -4688,15 +4683,15 @@
 - «Volver a los documentos» `writing.backToList`
 - «Volver a los resultados» `writing.corpusBack`
 - «Volver a referencias» `writing.zoteroBack`
-
-### Varios (9/10)
-
 - «Vuelve a leer el catálogo de Zotero; no reinicia el procesamiento en curso» `writing.zoteroBibliographySyncReread`
 - «Ya nombré al autor en mi frase» `writing.citeSuppress`
 - «Ya tengo cuenta» `writing.cloudLogin`
 - «Zotero contestó algo que esta versión no sabe leer: {detail}» `writing.zoteroStateInvalid`
 - «Zotero está ahí, pero su API local está apagada. Activala en Zotero: Editar → Configuración → Avanzado → «Permitir que otras aplicaciones se comuniquen con Zotero».» `writing.zoteroStateDisabled`
 - «Zotero responde y la biblioteca está accesible.» `writing.zoteroStateAvailable`
+
+### Varios (9/9)
+
 - «Zotero tardó demasiado en responder. Está ahí, pero no llegó a contestar a tiempo.» `writing.zoteroStateTimeout`
 - «configurá GLM-OCR en Configuración › OCR» `writing.zoteroBlockedReasonOcr`
 - «configurá OpenRouter en Configuración» `writing.zoteroBlockedReasonEmbedding`
@@ -4721,8 +4716,5 @@
 - «¿A qué sitio lo mandamos?» `writing.siteChoose`
 - «¿Eliminar el documento?» `writing.discardTitle`
 - «¿Eliminar esta sección?» `writing.sectionDeleteTitle`
-
-### Varios (10/10)
-
 - «¿Querés que otra persona lo edite con vos? Compartilo» `writing.publishThenShare`
 - «¿También querés ver cómo queda en tu sitio?» `writing.shareThenPublish`

@@ -81,7 +81,6 @@ const APP_COMMANDS: &[&str] = &[
     "processing_list_tasks",
     "processing_get_task",
     "writing_is_ready",
-    "writing_publish_hlab",
     "entropia_web_connect_url",
     "entropia_web_connect",
     "entropia_web_publish",

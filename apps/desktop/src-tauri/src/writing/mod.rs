@@ -34,7 +34,6 @@ pub mod agent_prompt;
 pub mod commands;
 pub mod csl;
 pub mod journal;
-pub mod publish;
 pub mod recovery;
 pub mod repository;
 pub mod retrieval;

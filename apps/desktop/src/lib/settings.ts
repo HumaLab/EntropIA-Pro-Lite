@@ -161,7 +161,6 @@ export const SETTINGS_KEYS = {
   STT_LOCAL_DIARIZE: 'stt_local_diarize',
   GLM_OCR_API_KEY: 'glm_ocr_api_key',
   ZOTERO_API_KEY: 'zotero_api_key',
-  HLAB_PUBLISH_KEY: 'hlab_publish_key',
   /** Vercel AI Gateway key, the fallback when OpenRouter fails (T-45). */
   VERCEL_AI_GATEWAY_API_KEY: 'vercel_ai_gateway_api_key',
   OCRH_MODE: 'ocrh_mode',

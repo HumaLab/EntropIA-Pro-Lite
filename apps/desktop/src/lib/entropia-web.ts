@@ -31,6 +31,7 @@ function connectionCode(): string {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')
 }
 
+/** Carries `?puerto=`, where the approval comes back to this computer. */
 let approvalPage = ''
 
 /**
@@ -38,7 +39,7 @@ let approvalPage = ''
  * through sign-in otherwise. Also reopens it, if the person closed the window.
  */
 export function openApprovalPage(newAccount: boolean): Promise<void> {
-  return openExternalUrl(newAccount ? `${approvalPage}?cuenta=nueva` : approvalPage)
+  return openExternalUrl(newAccount ? `${approvalPage}&cuenta=nueva` : approvalPage)
 }
 
 /** Opens the approval page and waits for it. Resolves to the connected account. */
@@ -81,7 +82,7 @@ export function publishToEntropiaWeb(
 
 /**
  * «Enviar a mi sitio»: a manuscript goes as a hidden chapter to one of the
- * person's own sites. Sending it again updates the same chapter.
+ * person's own sites (or to the HLab blog, for its team). Sending it again updates the same chapter.
  */
 export interface WebSite {
   id: number
@@ -93,6 +94,8 @@ export interface WebSite {
 export interface WebSites {
   cuenta: string
   sitios: WebSite[]
+  /** The HLab blog, only for an account that may write there. */
+  blog?: { tiene_documento: boolean } | null
 }
 
 export interface PublishedChapter {
@@ -103,7 +106,7 @@ export interface PublishedChapter {
   creado: boolean
 }
 
-export type ChapterTarget = { siteId: number } | { newSite: string }
+export type ChapterTarget = { siteId: number } | { newSite: string } | { blog: true }
 
 /** Without `onConnecting` it only asks: it never opens the browser. */
 export function listWebSites(
@@ -130,6 +133,7 @@ export function publishChapter(
         html,
         siteId: 'siteId' in target ? target.siteId : null,
         newSite: 'newSite' in target ? target.newSite : null,
+        blog: 'blog' in target,
       }),
     onConnecting
   )
