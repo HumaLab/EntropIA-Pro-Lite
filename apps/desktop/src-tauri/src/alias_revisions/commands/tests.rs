@@ -72,6 +72,56 @@ fn consent_binds_scope_route_and_input_without_disclosing_paths() {
 }
 
 #[test]
+fn keeper_requires_fresh_consent_and_refresh_respects_moved_decisions() {
+    use crate::alias_revisions::{current_revision, move_package_page};
+    let (mut db, mut scope) = archive();
+    db.execute_batch(
+        "INSERT INTO items(id,title,collection_id,created_at,updated_at) VALUES ('j','J','c',1,1);
+         INSERT INTO alias_manual_writes(id,item_id,asset_id,subject,predicate,object,created_at)
+           VALUES ('manual','i','a','Ana','visita','Roma',1);
+         INSERT INTO entities(id,item_id,asset_id,entity_type,value,source,start_offset,end_offset)
+           VALUES ('deleted','i','a','place','Lima','manual_deleted',13,17);",
+    )
+    .unwrap();
+    let old = preview(&mut db, &scope).unwrap();
+    let mut queue = refresh::Queue::default();
+    assert!(queue.poll(&db).unwrap().is_empty());
+    let tx = db.transaction().unwrap();
+    move_package_page(&tx, "i", "j", "a").unwrap();
+    tx.execute("UPDATE assets SET item_id='j' WHERE id='a'", [])
+        .unwrap();
+    tx.commit().unwrap();
+    assert!(prepare(&mut db, &scope, &old).is_none());
+    assert!(!finish(&mut db, &scope, &old, Output::Triples(vec![])));
+    scope.item_id = "j".into();
+    scope.change_id = current_revision(&db, "j", Some("a")).unwrap();
+    assert!(prepare(&mut db, &scope, &old).is_none());
+    let fresh = preview(&mut db, &scope).unwrap();
+    assert!(finish(&mut db, &scope, &fresh, Output::Triples(vec![])));
+    let remaining: String = db
+        .query_row("SELECT id FROM triples WHERE asset_id='a'", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    assert_eq!(remaining, "manual");
+    for job in queue.poll(&db).unwrap() {
+        assert!(refresh::snapshot(&mut db, &job).unwrap().is_none());
+    }
+    let jobs = queue.poll(&db).unwrap();
+    let page = jobs.iter().find(|job| job.asset.is_some()).unwrap();
+    let text = refresh::snapshot(&mut db, page).unwrap().unwrap();
+    let mentions = ner::openrouter::parse_alias_entities(
+        &text,
+        r#"[{"type":"LOC","value":"Lima","start_offset":13,"end_offset":17}]"#,
+        "test",
+    )
+    .unwrap();
+    assert!(!refresh::finish(&mut db, page, &text, mentions).unwrap());
+    scope.stream = Kind::Entities;
+    assert!(preview(&mut db, &scope).is_ok());
+}
+
+#[test]
 fn replacement_keeps_manual_ids_and_siblings_with_utf16_highlighting() {
     let (mut db, scope) = archive();
     let confirmed = preview(&mut db, &scope).unwrap();

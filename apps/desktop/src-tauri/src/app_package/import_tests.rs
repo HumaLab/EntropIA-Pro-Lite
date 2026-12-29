@@ -305,6 +305,165 @@ fn a_new_revision_reorders_adds_and_keeps_removed_pages_apart() {
     assert_eq!(third.ack.as_deref(), Some(super::digest::ack([]).as_str()));
 }
 
+#[test]
+fn removed_page_keeps_decisions_and_only_existing_stream_proofs() {
+    use crate::alias_revisions::{current_revision, install, publish, Stream};
+    let (dir, mut db) = archive();
+    install(&mut db).unwrap();
+    let first = run(&db, dir.path(), "valid/doc-multipage.entropia.zip");
+    let item = first.items[0].item_id.as_deref().unwrap();
+    let metadata = package_of(&db, item);
+    let page = metadata[PACKAGE_KEY]["pages"][0]["assetId"]
+        .as_str()
+        .unwrap();
+    db.execute(
+        "INSERT INTO extractions(id,asset_id,text_content,method,created_at) VALUES ('x',?1,'Ana','ocr',1)",
+        [page],
+    )
+    .unwrap();
+    let old = current_revision(&db, item, Some(page)).unwrap();
+    db.execute(
+        "INSERT INTO entities(id,item_id,asset_id,entity_type,value,source,manual_lat) VALUES
+         ('pin',?1,?2,'place','Pin','llm',1),('m',?1,?2,'person','M','manual',NULL),
+         ('n',?1,?2,'person','N','manual_deleted',NULL),('auto',?1,?2,'person','Ana','llm',NULL)",
+        params![item, page],
+    )
+    .unwrap();
+    db.execute(
+        "INSERT INTO alias_manual_writes(id,item_id,asset_id,subject,predicate,object,created_at)
+         VALUES ('manual',?1,?2,'Ana','is','here',1)",
+        params![item, page],
+    )
+    .unwrap();
+    db.execute(
+        "INSERT INTO triples(id,item_id,asset_id,subject,predicate,object) VALUES
+         ('auto',?1,?2,'Ana','is','there'),('aggregate',?1,NULL,'A','is','B')",
+        params![item, page],
+    )
+    .unwrap();
+    assert!(publish(&mut db, item, Some(page), old, Stream::Triples, |_| Ok(())).unwrap());
+    // An ungated insert after completion must not inherit the stream proof.
+    db.execute(
+        "INSERT INTO triples(id,item_id,asset_id,subject,predicate,object)
+         VALUES ('late',?1,?2,'Ana','is','late')",
+        params![item, page],
+    )
+    .unwrap();
+    crate::sync::capture::ensure_capture(&db).unwrap();
+    db.execute_batch(
+        "INSERT OR REPLACE INTO sync_meta(key,value) VALUES ('capture_enabled','1');
+         CREATE TEMP TRIGGER reject_move BEFORE UPDATE OF metadata ON items
+         BEGIN SELECT raise(ABORT,'reject after move'); END;",
+    )
+    .unwrap();
+    let update = || run(&db, dir.path(), "valid/doc-revision2.entropia.zip").items[0].outcome;
+    assert_eq!(update(), Outcome::Rejected);
+    assert_eq!(current_revision(&db, item, Some(page)).unwrap(), old);
+    assert_eq!(count(&db, "SELECT count(*) FROM alias_revision_changes"), 1);
+    assert_eq!(count(&db, "SELECT count(*) FROM alias_manual_triples"), 1);
+    db.execute_batch("DROP TRIGGER reject_move").unwrap();
+    assert_eq!(update(), Outcome::Update);
+    let keeper: String = db
+        .query_row("SELECT item_id FROM assets WHERE id=?1", [page], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    assert_ne!(item, keeper);
+    assert_eq!(
+        count(
+            &db,
+            "SELECT count(*) FROM entities e
+             JOIN assets a ON a.id=e.asset_id AND a.item_id=e.item_id"
+        ),
+        4
+    );
+    assert_eq!(
+        count(
+            &db,
+            "SELECT count(*) FROM triples t
+             JOIN assets a ON a.id=t.asset_id AND a.item_id=t.item_id"
+        ),
+        3
+    );
+    assert_eq!(
+        count(
+            &db,
+            "SELECT count(*) FROM alias_manual_triples
+             WHERE triple_id='manual'"
+        ),
+        1
+    );
+    assert_eq!(
+        count(
+            &db,
+            "SELECT count(*) FROM entities
+             WHERE (id='pin' AND manual_lat=1)
+             OR (id='m' AND source='manual')
+             OR (id='n' AND source='manual_deleted')"
+        ),
+        3
+    );
+    assert_eq!(
+        count(
+            &db,
+            "SELECT count(*) FROM sync_oplog
+             WHERE table_name IN ('entities','triples')"
+        ),
+        0
+    );
+    assert_eq!(
+        count(
+            &db,
+            "SELECT count(*) FROM alias_revision_changes
+             WHERE reason='asset_layout'"
+        ),
+        2
+    );
+    let new = current_revision(&db, &keeper, Some(page)).unwrap();
+    assert!(new > old);
+    assert_eq!(
+        count(
+            &db,
+            "SELECT count(*) FROM alias_evidence_status
+             WHERE status='current'
+             AND stream='triples' AND evidence_id='auto'"
+        ),
+        1
+    );
+    assert_eq!(
+        count(
+            &db,
+            "SELECT count(*) FROM alias_evidence_status WHERE status='stale'"
+        ),
+        4
+    );
+    assert_eq!(
+        count(
+            &db,
+            "SELECT count(*) FROM alias_revision_completions
+             WHERE stream='triples'"
+        ),
+        2
+    );
+    assert_eq!(
+        count(
+            &db,
+            "SELECT count(*) FROM alias_revision_completions
+             WHERE stream='entities'"
+        ),
+        0
+    );
+    assert!(!publish(
+        &mut db,
+        item,
+        Some(page),
+        old,
+        Stream::LocalEntities,
+        |_| { unreachable!() }
+    )
+    .unwrap());
+}
+
 fn tamper(conn: &Connection, item_id: &str, pointer: &str, value: Value) {
     let mut metadata = package_of(conn, item_id);
     *metadata.pointer_mut(pointer).unwrap() = value;
