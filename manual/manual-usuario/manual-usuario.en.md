@@ -420,10 +420,12 @@ In the collection, **Search documents...** looks at names, data and indexed cont
 
 ### 4.6. Export a collection
 
+**Export to EntropIA Web** sends the collection directly to your account.
+
 The collection offers two downloads:
 
 - **Download the collection text** puts the extracted text of all its documents into a single file, in order: **Text (.txt)**, **Markdown (.md)**, **PDF (.pdf)**, **Word (.docx)** or **CSV (.csv)**. Pages with native PDF text are marked **(native PDF text)**; in the CSV each row carries **document**, **file**, **origin** (`ocr` or `native`) and **text**. If no document has text, you are told and nothing is downloaded. Use it to read, share or take the corpus to another analysis tool.
-- **Send to EntropIA Web** saves the collection's data, documents, texts and analyses to a file. You can add the images and PDFs; audio does not travel, its transcription does. Then upload the file at <https://hlab.com.ar/investigacion/importar-entropia>.
+- **Download a file for EntropIA Web** saves the collection's data, documents, texts and analyses to a file. You can add the images and PDFs; audio does not travel, its transcription does. Then upload the file at <https://hlab.com.ar/investigacion/importar-entropia>.
 
 Neither can be used to rebuild the collection in EntropIA. To keep everything, files included, use [backups](#copias-de-seguridad).
 
@@ -1705,7 +1707,8 @@ Choose the format according to what you want to keep. The export buttons are not
 | From | Action/format | What it keeps or what to bear in mind |
 |---|---|---|
 | Collection | **Download the collection text**: TXT, Markdown, PDF, Word or CSV. | All of the collection's extracted text in one file, document by document, marking native text. |
-| Collection | **Send to EntropIA Web** | Saves collection data and, if you tick it, its images and PDFs. Audio is not included. You cannot use it to rebuild the collection. |
+| Collection | **Export to EntropIA Web** | Sends the collection directly to your account. |
+| Collection | **Download a file for EntropIA Web** | Saves collection data and, if you tick it, its images and PDFs. Audio is not included. You cannot use it to rebuild the collection. |
 | Document → **Extracted text above the viewer**, for PDFs/images | **Copy** and **Download** as Markdown, PDF or Word (`.docx`). | OCR text of the selected page. Audio transcription has no such menu; copy its editable field by hand. |
 | Research chat | Download the conversation as PDF from the history. | Saves questions, answers and source titles to Downloads, not the original files. |
 | Research | Download as Markdown, HTML or Word (`.docx`). | Saves the report and the available sources; there is no PDF option on that screen. |
@@ -1972,7 +1975,7 @@ Before asking for help, note the screen name, the step, the exact message, the f
 
 > **Warning**
 >
-> Deleting a collection or a document may delete its associated data and files. If you delete a cited page or file, the saved passage may no longer open the source. The collection's JSON file does not include the original documents and cannot rebuild it; only a backup made before the deletion can recover it.
+> Deleting a collection or a document may delete its associated data and files. If you delete a cited page or file, the saved passage may no longer open the source. The collection's JSON file cannot rebuild it; only a backup made before the deletion can recover it.
 
 > **Warning**
 >

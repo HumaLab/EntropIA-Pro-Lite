@@ -418,10 +418,12 @@ Na coleção, **Pesquisar documentos...** consulta nomes, dados e conteúdo inde
 
 ### 4.6. Exportar uma coleção
 
+**Exportar para o EntropIA Web** envia a coleção diretamente para a sua conta.
+
 A coleção oferece dois downloads:
 
 - **Baixar o texto da coleção** junta em um único arquivo o texto extraído de todos os seus documentos, em ordem: **Texto (.txt)**, **Markdown (.md)**, **PDF (.pdf)**, **Word (.docx)** ou **CSV (.csv)**. As páginas com texto nativo do PDF são marcadas **(texto nativo do PDF)**; no CSV, cada linha traz **documento**, **arquivo**, **origem** (`ocr` ou `nativo`) e **texto**. Se nenhum documento tiver texto, isso é avisado e nada é baixado. Ao terminar, um aviso confirma o caminho exato onde o arquivo foi salvo (**Texto da coleção salvo em …**). Serve para ler, compartilhar ou levar o corpus a outra ferramenta de análise.
-- **Exportar JSON** guarda dados da coleção e de seus documentos, textos e análises, mas não inclui os PDF, imagens ou áudios originais.
+- **Baixar arquivo para o EntropIA Web** salva os dados da coleção, os textos e as análises. Você pode incluir imagens e PDFs, mas não áudios. Depois envie o arquivo em <https://hlab.com.ar/investigacion/importar-entropia>.
 
 Nenhum dos dois serve para reconstruir a coleção no EntropIA. Para guardar tudo, incluindo os arquivos, use os [backups](#copias-de-seguridad).
 
@@ -1721,7 +1723,8 @@ Escolha o formato conforme o que você quer guardar. Os botões de exportação 
 | De onde | Ação/formato | O que guardar ou levar em conta |
 |---|---|---|
 | Coleção | **Baixar o texto da coleção**: TXT, Markdown, PDF, Word ou CSV. | Todo o texto extraído da coleção em um arquivo, documento por documento, marcando o texto nativo. |
-| Coleção | **Exportar JSON** | Guarda dados da coleção, mas não inclui os PDFs, imagens nem áudios originais. Não serve para reconstruir a coleção. |
+| Coleção | **Exportar para o EntropIA Web** | Envia a coleção diretamente para a sua conta. |
+| Coleção | **Baixar arquivo para o EntropIA Web** | Salve o arquivo e envie-o ao EntropIA Web. Você pode incluir imagens e PDFs, mas não áudios. Não serve para reconstruir a coleção. |
 | Documento → **Texto extraído sobre o visualizador**, em PDF/imagens | **Copiar** e **Baixar** como Markdown, PDF ou Word (`.docx`). | Texto do OCR da página selecionada. A transcrição de áudio não tem esse menu; copie o campo editável dela manualmente. |
 | Chat de investigação | Baixar a conversa como PDF a partir do histórico. | Salva em Downloads as perguntas, respostas e títulos das fontes, não os arquivos originais. |
 | Investigação | Baixar como Markdown, HTML ou Word (`.docx`). | Guarda o relatório e as fontes disponíveis; não há opção de PDF nessa tela. |
@@ -1988,7 +1991,7 @@ Antes de pedir ajuda, anote o nome da tela, o passo, a mensagem exata, o formato
 
 > **Atenção**
 >
-> Excluir uma coleção ou um documento pode apagar os dados e arquivos associados. Se você excluir uma página ou um arquivo citado, o trecho salvo pode deixar de abrir a fonte. O arquivo JSON da coleção não inclui os documentos originais nem permite reconstruí-la; só um backup feito antes da exclusão permite recuperá-la.
+> Excluir uma coleção ou um documento pode apagar os dados e arquivos associados. Se você excluir uma página ou um arquivo citado, o trecho salvo pode deixar de abrir a fonte. O arquivo JSON da coleção não permite reconstruí-la; só um backup feito antes da exclusão permite recuperá-la.
 
 > **Atenção**
 >

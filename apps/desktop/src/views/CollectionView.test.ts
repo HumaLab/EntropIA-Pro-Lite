@@ -321,13 +321,13 @@ describe('CollectionView consumer compatibility', () => {
 
     const importAction = screen.getByRole('button', { name: 'Importar documento' })
     const exportAction = screen.getByRole('button', {
-      name: 'Guardar un archivo para EntropIA Web',
+      name: 'Descargar archivo para EntropIA Web',
     })
 
     expect(importAction).toHaveAttribute('data-tooltip', 'Importar documento')
     expect(importAction.querySelector('svg')).not.toBeNull()
     expect(importAction.textContent?.trim()).toBe('')
-    expect(exportAction).toHaveAttribute('data-tooltip', 'Guardar un archivo para EntropIA Web')
+    expect(exportAction).toHaveAttribute('data-tooltip', 'Descargar archivo para EntropIA Web')
     expect(exportAction.querySelector('svg')).not.toBeNull()
     expect(exportAction.textContent?.trim()).toBe('')
 
@@ -336,7 +336,7 @@ describe('CollectionView consumer compatibility', () => {
 
     await fireEvent.click(exportAction)
     expect(screen.getByRole('dialog')).toBeInTheDocument()
-    await fireEvent.click(screen.getByRole('button', { name: 'Guardar archivo' }))
+    await fireEvent.click(screen.getByRole('button', { name: 'Descargar archivo' }))
     expect(exportRef.exportCollectionById).toHaveBeenCalledWith(
       storeRef.current,
       'col-1',
@@ -2425,11 +2425,11 @@ describe('CollectionView export flow', () => {
     render(CollectionView, { collectionId: 'col-1' })
     await waitFor(() => {
       expect(
-        screen.getByRole('button', { name: 'Guardar un archivo para EntropIA Web' })
+        screen.getByRole('button', { name: 'Descargar archivo para EntropIA Web' })
       ).toBeInTheDocument()
     })
     await fireEvent.click(
-      screen.getByRole('button', { name: 'Guardar un archivo para EntropIA Web' })
+      screen.getByRole('button', { name: 'Descargar archivo para EntropIA Web' })
     )
     await waitFor(() => {
       expect(screen.getByRole('dialog')).toBeInTheDocument()
@@ -2443,7 +2443,7 @@ describe('CollectionView export flow', () => {
     expect(checkbox).not.toBeChecked()
     expect(exportRef.exportCollectionById).not.toHaveBeenCalled()
 
-    await fireEvent.click(screen.getByRole('button', { name: 'Guardar archivo' }))
+    await fireEvent.click(screen.getByRole('button', { name: 'Descargar archivo' }))
 
     await waitFor(() => {
       expect(exportRef.exportCollectionById).toHaveBeenCalledWith(
@@ -2454,7 +2454,7 @@ describe('CollectionView export flow', () => {
     })
   })
 
-  it('publishes straight to EntropIA Web, images included, without offering the AI key', async () => {
+  it('exports straight to EntropIA Web, images included, without offering the AI key', async () => {
     exportRef.exportCollectionById.mockImplementation(
       async (
         _store: unknown,
@@ -2474,7 +2474,7 @@ describe('CollectionView export flow', () => {
     })
     publishRef.listWebSites.mockResolvedValueOnce({ cuenta: 'ana@example.org', sitios: [] })
     render(CollectionView, { collectionId: 'col-1' })
-    await fireEvent.click(await screen.findByRole('button', { name: 'Publicar en EntropIA Web' }))
+    await fireEvent.click(await screen.findByRole('button', { name: 'Exportar a EntropIA Web' }))
 
     await waitFor(() => {
       expect(screen.getByRole('checkbox', { name: /imágenes y los PDF/ })).toBeChecked()
@@ -2485,10 +2485,10 @@ describe('CollectionView export flow', () => {
     expect(screen.queryByText(/archivo/)).not.toBeInTheDocument()
     expect(screen.queryByRole('checkbox', { name: /llave de IA/ })).not.toBeInTheDocument()
 
-    await fireEvent.click(screen.getByRole('button', { name: 'Publicar' }))
+    await fireEvent.click(screen.getByRole('button', { name: 'Exportar' }))
 
     expect(
-      await screen.findByText('Publicada en EntropIA Web, en «Cartas»: 3 documento(s).')
+      await screen.findByText('Exportada a EntropIA Web, en «Cartas»: 3 documento(s).')
     ).toBeInTheDocument()
     expect(screen.queryByText(/EntropIA Web está guardando/)).not.toBeInTheDocument()
     expect(publishRef.publishToEntropiaWeb).toHaveBeenCalledWith(
@@ -2511,7 +2511,7 @@ describe('CollectionView export flow', () => {
     expect(screen.getByText(/1,3 KB/)).toBeInTheDocument()
 
     await fireEvent.click(screen.getByRole('checkbox', { name: /imágenes y los PDF/ }))
-    await fireEvent.click(screen.getByRole('button', { name: 'Guardar archivo' }))
+    await fireEvent.click(screen.getByRole('button', { name: 'Descargar archivo' }))
 
     await waitFor(() => {
       expect(exportRef.exportCollectionById).toHaveBeenCalledWith(
@@ -2540,7 +2540,7 @@ describe('CollectionView export flow', () => {
 
     expect(screen.getByText(/se va a guardar en 3 o más archivos numerados/)).toBeInTheDocument()
     expect(screen.getByText(/revisá que esté elegido el mismo proyecto/)).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Guardar archivo' })).not.toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Descargar archivo' })).not.toBeDisabled()
   })
 
   it('warns about documents that bust the ceiling on their own', async () => {
@@ -2561,7 +2561,7 @@ describe('CollectionView export flow', () => {
   it('says where the file went and opens the page to upload it', async () => {
     await openExportDialog()
     expect(screen.getByText(/este paso no manda nada por internet/)).toBeInTheDocument()
-    await fireEvent.click(screen.getByRole('button', { name: 'Guardar archivo' }))
+    await fireEvent.click(screen.getByRole('button', { name: 'Descargar archivo' }))
 
     expect(await screen.findByText(/Listo: \/exports\/col\.json/)).toBeInTheDocument()
     await fireEvent.click(screen.getByRole('button', { name: /importar-entropia/ }))
@@ -2580,7 +2580,7 @@ describe('CollectionView export flow', () => {
     })
 
     await openExportDialog()
-    await fireEvent.click(screen.getByRole('button', { name: 'Guardar archivo' }))
+    await fireEvent.click(screen.getByRole('button', { name: 'Descargar archivo' }))
 
     await waitFor(() => {
       expect(screen.getByText(/2 archivo\(s\) no se pudieron leer/)).toBeInTheDocument()
@@ -2633,11 +2633,11 @@ describe('CollectionView export flow — AI key', () => {
     render(CollectionView, { collectionId: 'col-1' })
     await waitFor(() => {
       expect(
-        screen.getByRole('button', { name: 'Guardar un archivo para EntropIA Web' })
+        screen.getByRole('button', { name: 'Descargar archivo para EntropIA Web' })
       ).toBeInTheDocument()
     })
     await fireEvent.click(
-      screen.getByRole('button', { name: 'Guardar un archivo para EntropIA Web' })
+      screen.getByRole('button', { name: 'Descargar archivo para EntropIA Web' })
     )
     await waitFor(() => {
       expect(screen.getByRole('dialog')).toBeInTheDocument()
@@ -2654,7 +2654,7 @@ describe('CollectionView export flow — AI key', () => {
     await waitFor(() => expect(keyCheckbox()).not.toBeDisabled())
     expect(keyCheckbox()).not.toBeChecked()
 
-    await fireEvent.click(screen.getByRole('button', { name: 'Guardar archivo' }))
+    await fireEvent.click(screen.getByRole('button', { name: 'Descargar archivo' }))
 
     await waitFor(() => {
       expect(exportRef.exportCollectionById).toHaveBeenCalledWith(
@@ -2673,7 +2673,7 @@ describe('CollectionView export flow — AI key', () => {
 
     expect(screen.getByText(/puede gastar con tu cuenta/)).toBeInTheDocument()
 
-    await fireEvent.click(screen.getByRole('button', { name: 'Guardar archivo' }))
+    await fireEvent.click(screen.getByRole('button', { name: 'Descargar archivo' }))
 
     await waitFor(() => {
       expect(exportRef.exportCollectionById).toHaveBeenCalledWith(
@@ -2703,7 +2703,7 @@ describe('CollectionView export flow — AI key', () => {
 
     await fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }))
     await fireEvent.click(
-      screen.getByRole('button', { name: 'Guardar un archivo para EntropIA Web' })
+      screen.getByRole('button', { name: 'Descargar archivo para EntropIA Web' })
     )
 
     await waitFor(() => {
