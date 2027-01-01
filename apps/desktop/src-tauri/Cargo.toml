@@ -131,7 +131,7 @@ hound = "3"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 webkit2gtk = "3.0"
-# The Navegador places its child webviews over the app's itself (navegador/gtk_layout.rs).
+# Cairo surfaces for Navegador page thumbnails.
 gtk = "0.19"
 # The setup dialogs iterate GLib's main context themselves (lib.rs show_setup_dialog).
 glib = "0.22"
