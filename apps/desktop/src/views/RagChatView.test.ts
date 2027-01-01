@@ -301,6 +301,14 @@ describe('RagChatView', () => {
 
     expect(source).toContain('class="rag-chat page-shell"')
   })
+
+  it('keeps the context indicator in the composer controls row at narrow widths', () => {
+    const source = readFileSync(resolve(import.meta.dirname, 'RagChatView.svelte'), 'utf-8')
+    const controls = source.match(/\.chat-composer__actions :global\(\.composer-controls\)\s*\{([^}]*)\}/)
+
+    expect(controls?.[1]).toMatch(/flex-wrap:\s*nowrap/)
+  })
+
   it('renders the empty state with header copy, composer controls and empty sidebar', async () => {
     setupBackend()
     render(RagChatView)
