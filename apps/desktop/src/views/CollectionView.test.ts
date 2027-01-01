@@ -198,10 +198,16 @@ vi.mock('$lib/app-package', async (importOriginal) => ({
   ...(await importOriginal<typeof import('$lib/app-package')>()),
   pickAppPackage: async () => 'lote.entropia.zip',
   inspectAppPackage: async () => ({
-    fingerprint: '1234', packageErrors: [], items: [{ outcome: 'new' }], missing: [],
+    fingerprint: '1234',
+    packageErrors: [],
+    items: [{ outcome: 'new' }],
+    missing: [],
   }),
   importAppPackage: async () => ({
-    collectionId: 'batch-1', packageErrors: [], items: [], missing: [],
+    collectionId: 'batch-1',
+    packageErrors: [],
+    items: [],
+    missing: [],
   }),
 }))
 
@@ -403,7 +409,9 @@ describe('CollectionView consumer compatibility', () => {
     await fireEvent.click(await dialog.findByRole('button', { name: 'Importar' }))
     await fireEvent.click(await dialog.findByRole('button', { name: 'Ir a la colección' }))
     expect(navigationRef.navigate).toHaveBeenCalledWith({
-      name: 'collection', id: 'batch-1', collectionName: 'Lote',
+      name: 'collection',
+      id: 'batch-1',
+      collectionName: 'Lote',
     })
   })
 
@@ -420,7 +428,8 @@ describe('CollectionView consumer compatibility', () => {
 
     await fireEvent.click(trigger)
     expect(screen.getByText('Descargar el texto de la colección')).toBeInTheDocument()
-    for (const item of screen.getAllByRole('menuitem')) expect(item.querySelector('svg')).not.toBeNull()
+    for (const item of screen.getAllByRole('menuitem'))
+      expect(item.querySelector('svg')).not.toBeNull()
     const items = screen.getAllByRole('menuitem').map((item) => item.textContent?.trim())
     expect(items).toEqual([
       'Texto (.txt)',

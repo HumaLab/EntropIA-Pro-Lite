@@ -95,7 +95,9 @@ describe('WebPeek', () => {
     expect(workspace.activeNavigation.current.name).toBe('navegador')
     expect(workspace.navigationFor(from).current.name).toBe('home')
 
-    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(80, 90, 1100, 720))
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue(
+      new DOMRect(80, 90, 1100, 720)
+    )
     const browser = render(NavegadorView)
     await waitFor(() =>
       expect(invokeMock).toHaveBeenCalledWith('navegador_set_visible', { visible: true })
@@ -105,7 +107,8 @@ describe('WebPeek', () => {
 
     workspace.closeTab(workspace.activeTabId)
     browser.unmount()
-    const placement = () => invokeMock.mock.calls.filter(([cmd]) => cmd.startsWith('navegador_set_'))
+    const placement = () =>
+      invokeMock.mock.calls.filter(([cmd]) => cmd.startsWith('navegador_set_'))
     await waitFor(() =>
       expect(placement()).toEqual([
         ['navegador_set_visible', { visible: false }],

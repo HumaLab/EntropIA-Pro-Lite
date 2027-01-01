@@ -185,7 +185,11 @@
       onselect: () => void handleImportSocial(),
     },
     { kind: 'separator', id: 'batch' },
-    { kind: 'heading', id: 'destination', label: $currentLocale && t('collection.importAppDestination') },
+    {
+      kind: 'heading',
+      id: 'destination',
+      label: $currentLocale && t('collection.importAppDestination'),
+    },
     {
       id: 'app',
       label: $currentLocale && t('collection.importApp'),

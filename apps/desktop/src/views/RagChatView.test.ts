@@ -304,7 +304,9 @@ describe('RagChatView', () => {
 
   it('keeps the context indicator in the composer controls row at narrow widths', () => {
     const source = readFileSync(resolve(import.meta.dirname, 'RagChatView.svelte'), 'utf-8')
-    const controls = source.match(/\.chat-composer__actions :global\(\.composer-controls\)\s*\{([^}]*)\}/)
+    const controls = source.match(
+      /\.chat-composer__actions :global\(\.composer-controls\)\s*\{([^}]*)\}/
+    )
 
     expect(controls?.[1]).toMatch(/flex-wrap:\s*nowrap/)
   })

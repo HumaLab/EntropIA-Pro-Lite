@@ -890,7 +890,8 @@ pub fn set_bounds(app: &AppHandle, bounds: Bounds) -> Result<(), String> {
         browser.tabs.active()
     };
     if let Some(view) = active.and_then(|id| app.get_webview(&tabs::label(id))) {
-        view.set_bounds(to_rect(bounds)).map_err(|e| e.to_string())?;
+        view.set_bounds(to_rect(bounds))
+            .map_err(|e| e.to_string())?;
     }
     Ok(())
 }

@@ -3565,7 +3565,8 @@ export const fr: PartialDictionary = {
   'webPeek.restore': 'Afficher de nouveau',
   'webPeek.close': 'Fermer',
   'entropiaWeb.sending.open': 'Voir ce qui est envoyé',
-  'collection.publish.done': 'Exportée vers EntropIA Web, dans « {project} » : {count} document(s).',
+  'collection.publish.done':
+    'Exportée vers EntropIA Web, dans « {project} » : {count} document(s).',
   'collection.publish.open': 'Ouvrir dans EntropIA Web',
   'collection.publish.skippedAssets':
     'Exportée, mais {count} fichier(s) n’ont pas pu être lus sur le disque et sont partis sans leur image.',
