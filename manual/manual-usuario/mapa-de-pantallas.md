@@ -782,7 +782,7 @@
 - «Facebook»
 - «Importando publicaciones en «{name}»: {done} de {total}»
 - «Importando publicaciones: {done} de {total}...»
-- «Importar publicaciones y comentarios (Facebook, Instagram, X, CSV)»
+- «Importar publicaciones y comentarios»
 - «Instagram»
 - «Ir a la colección»
 - «Leyendo los archivos...»
@@ -817,12 +817,16 @@
 - «Documentos de la colección» `collection.gridAria`
 - «Eliminar documento» `collection.deleteItemAria, collection.deleteItemTitle`
 - «Eliminar página» `collection.deleteAssetAria, collection.deleteAssetTitle`
+- «En la colección del lote» `collection.importAppDestination`
 - «Esta página está citada en {count} documento(s) de Escritura: {documents}. Las citas no se borran — conservan el fragmento y los metadatos que registraste — pero dejan de poder abrir la fuente.» `collection.deleteAssetCited`
 - «Exportando...» `collection.exporting`
 - «Exportar a EntropIA Web» `collection.publishWeb`
 - «Importando...» `collection.importing`
+- «Importar carpeta» `collection.importFolder`
+- «Importar desde EntropIA App» `collection.importApp`
 - «Importar desde Internet Archive» `collection.importFromInternetArchive`
 - «Importar documento» `collection.import`
+- «Importar documentos» `collection.importDocuments`
 - «Importá, explorá y mantené ordenados los documentos de esta colección.» `collection.subtitle`
 - «Limpiar búsqueda» `collection.searchClear`
 - «No encontramos documentos para esa búsqueda. Probá ajustando el texto o limpiando el filtro.» `collection.emptySearch`

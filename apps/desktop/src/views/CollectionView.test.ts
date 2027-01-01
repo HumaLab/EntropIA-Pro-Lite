@@ -74,6 +74,7 @@ const { storeRef, navigationRef, workspaceRef, fileImportRef, dragDropRef } = vi
   },
   fileImportRef: {
     pickFiles: vi.fn(),
+    pickFolder: vi.fn(),
     classifyFiles: vi.fn(),
     generateImageThumbnail: vi.fn(),
   },
@@ -175,6 +176,7 @@ vi.mock('$lib/workspace', () => ({
 
 vi.mock('$lib/file-import', () => ({
   pickFiles: fileImportRef.pickFiles,
+  pickFolder: fileImportRef.pickFolder,
   classifyFiles: fileImportRef.classifyFiles,
   getAssetUrl: vi.fn().mockImplementation((p: string) => `asset://localhost${p}`),
   generateImageThumbnail: fileImportRef.generateImageThumbnail,
@@ -184,6 +186,23 @@ vi.mock('$lib/file-import', () => ({
   deletePdfThumbnail: vi.fn().mockResolvedValue(undefined),
   isOutsideDataDir: () => false,
   resolveStoredAssetPath: (path: string) => path,
+}))
+
+const openSocialFiles = vi.hoisted(() => vi.fn().mockResolvedValue(null))
+vi.mock('$lib/file-dialog', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('$lib/file-dialog')>()),
+  open: openSocialFiles,
+}))
+
+vi.mock('$lib/app-package', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('$lib/app-package')>()),
+  pickAppPackage: async () => 'lote.entropia.zip',
+  inspectAppPackage: async () => ({
+    fingerprint: '1234', packageErrors: [], items: [{ outcome: 'new' }], missing: [],
+  }),
+  importAppPackage: async () => ({
+    collectionId: 'batch-1', packageErrors: [], items: [], missing: [],
+  }),
 }))
 
 vi.mock('$lib/collection-ocr-export', () => {
@@ -223,6 +242,11 @@ vi.mock('@tauri-apps/api/webview', () => ({
     onDragDropEvent: dragDropRef.onDragDropEvent,
   })),
 }))
+
+async function chooseTransfer(menu: string, name: string) {
+  await fireEvent.click(screen.getByRole('button', { name: menu }))
+  await fireEvent.click(screen.getByRole('menuitem', { name }))
+}
 
 beforeEach(() => {
   fileImportRef.pickFiles.mockReset()
@@ -313,28 +337,36 @@ describe('CollectionView consumer compatibility', () => {
     })
   })
 
-  it('renders import and JSON export as icon-only controls without changing their actions', async () => {
+  it('keeps just two icon menus beside search and exposes each import source', async () => {
     render(CollectionView, { collectionId: 'col-1' })
-
-    await vi.advanceTimersByTimeAsync(0)
     await vi.advanceTimersByTimeAsync(0)
 
-    const importAction = screen.getByRole('button', { name: 'Importar documento' })
-    const exportAction = screen.getByRole('button', {
-      name: 'Descargar archivo para EntropIA Web',
-    })
+    const toolbar = screen.getByRole('searchbox').closest('.collection-toolbar')!
+    const triggers = within(toolbar as HTMLElement).getAllByRole('button')
+    expect(triggers).toHaveLength(2)
+    for (const [index, label] of ['Importar', 'Exportar'].entries()) {
+      const trigger = triggers[index]!
+      expect(trigger).toHaveAccessibleName(label)
+      expect(trigger).toHaveAttribute('data-tooltip', label)
+      expect(trigger).toHaveAttribute('aria-haspopup', 'menu')
+      expect(trigger.querySelector('svg')).not.toBeNull()
+    }
 
-    expect(importAction).toHaveAttribute('data-tooltip', 'Importar documento')
-    expect(importAction.querySelector('svg')).not.toBeNull()
-    expect(importAction.textContent?.trim()).toBe('')
-    expect(exportAction).toHaveAttribute('data-tooltip', 'Descargar archivo para EntropIA Web')
-    expect(exportAction.querySelector('svg')).not.toBeNull()
-    expect(exportAction.textContent?.trim()).toBe('')
-
-    await fireEvent.click(importAction)
+    await fireEvent.click(triggers[0]!)
+    const items = screen.getAllByRole('menuitem')
+    expect(items.map((item) => item.textContent?.trim())).toEqual([
+      'Importar documentos',
+      'Importar carpeta',
+      'Importar desde Internet Archive',
+      'Importar publicaciones y comentarios',
+      'Importar desde EntropIA App',
+    ])
+    expect(screen.getByText('En la colección del lote')).toBeInTheDocument()
+    for (const item of items) expect(item.querySelector('svg')).not.toBeNull()
+    await fireEvent.click(items[0]!)
     expect(fileImportRef.pickFiles).toHaveBeenCalledOnce()
 
-    await fireEvent.click(exportAction)
+    await chooseTransfer('Exportar', 'Descargar archivo para EntropIA Web')
     expect(screen.getByRole('dialog')).toBeInTheDocument()
     await fireEvent.click(screen.getByRole('button', { name: 'Descargar archivo' }))
     expect(exportRef.exportCollectionById).toHaveBeenCalledWith(
@@ -344,18 +376,51 @@ describe('CollectionView consumer compatibility', () => {
     )
   })
 
+  it('opens Internet Archive from the import menu', async () => {
+    render(CollectionView, { collectionId: 'col-1' })
+    await chooseTransfer('Importar', 'Importar desde Internet Archive')
+    expect(await screen.findByRole('dialog', { name: 'Internet Archive' })).toBeVisible()
+  })
+
+  it('opens the social file picker rather than the document picker', async () => {
+    render(CollectionView, { collectionId: 'col-1' })
+    await chooseTransfer('Importar', 'Importar publicaciones y comentarios')
+    expect(openSocialFiles).toHaveBeenCalledWith({
+      multiple: true,
+      filters: [{ name: 'Publicaciones y comentarios', extensions: ['json', 'js', 'csv'] }],
+    })
+    expect(fileImportRef.pickFiles).not.toHaveBeenCalled()
+  })
+
+  it('opens the batch collection from the EntropIA App dialog, not the current one', async () => {
+    Object.assign(storeRef.current, {
+      collections: { findById: vi.fn().mockResolvedValue({ name: 'Lote' }) },
+    })
+    render(CollectionView, { collectionId: 'col-1' })
+    await chooseTransfer('Importar', 'Importar desde EntropIA App')
+    const dialog = within(screen.getByRole('dialog'))
+    await fireEvent.click(dialog.getByRole('button', { name: 'Elegir paquete' }))
+    await fireEvent.click(await dialog.findByRole('button', { name: 'Importar' }))
+    await fireEvent.click(await dialog.findByRole('button', { name: 'Ir a la colección' }))
+    expect(navigationRef.navigate).toHaveBeenCalledWith({
+      name: 'collection', id: 'batch-1', collectionName: 'Lote',
+    })
+  })
+
   it('downloads the collection text in the chosen format from the text export menu', async () => {
     render(CollectionView, { collectionId: 'col-1' })
 
     await vi.advanceTimersByTimeAsync(0)
     await vi.advanceTimersByTimeAsync(0)
 
-    const trigger = screen.getByRole('button', { name: 'Descargar el texto de la colección' })
+    const trigger = screen.getByRole('button', { name: 'Exportar' })
     expect(trigger).toHaveAttribute('aria-haspopup', 'menu')
     expect(trigger).toHaveAttribute('aria-expanded', 'false')
     expect(screen.queryByRole('menu')).toBeNull()
 
     await fireEvent.click(trigger)
+    expect(screen.getByText('Descargar el texto de la colección')).toBeInTheDocument()
+    for (const item of screen.getAllByRole('menuitem')) expect(item.querySelector('svg')).not.toBeNull()
     const items = screen.getAllByRole('menuitem').map((item) => item.textContent?.trim())
     expect(items).toEqual([
       'Texto (.txt)',
@@ -363,6 +428,8 @@ describe('CollectionView consumer compatibility', () => {
       'PDF (.pdf)',
       'Word (.docx)',
       'CSV (.csv)',
+      'Exportar a EntropIA Web',
+      'Descargar archivo para EntropIA Web',
     ])
 
     await fireEvent.click(screen.getByRole('menuitem', { name: 'CSV (.csv)' }))
@@ -375,9 +442,7 @@ describe('CollectionView consumer compatibility', () => {
     await vi.advanceTimersByTimeAsync(0)
     await vi.advanceTimersByTimeAsync(0)
 
-    await fireEvent.click(
-      screen.getByRole('button', { name: 'Descargar el texto de la colección' })
-    )
+    await fireEvent.click(screen.getByRole('button', { name: 'Exportar' }))
     const menu = screen.getByRole('menu')
     const scroller = document.querySelector('[data-testid="collection-scroll"]')
 
@@ -393,9 +458,7 @@ describe('CollectionView consumer compatibility', () => {
     await vi.advanceTimersByTimeAsync(0)
     await vi.advanceTimersByTimeAsync(0)
 
-    await fireEvent.click(
-      screen.getByRole('button', { name: 'Descargar el texto de la colección' })
-    )
+    await fireEvent.click(screen.getByRole('button', { name: 'Exportar' }))
     await fireEvent.click(screen.getByRole('menuitem', { name: 'Texto (.txt)' }))
 
     expect(
@@ -410,9 +473,7 @@ describe('CollectionView consumer compatibility', () => {
     await vi.advanceTimersByTimeAsync(0)
     await vi.advanceTimersByTimeAsync(0)
 
-    await fireEvent.click(
-      screen.getByRole('button', { name: 'Descargar el texto de la colección' })
-    )
+    await fireEvent.click(screen.getByRole('button', { name: 'Exportar' }))
     await fireEvent.click(screen.getByRole('menuitem', { name: 'Texto (.txt)' }))
 
     const notice = await screen.findByRole('status')
@@ -429,9 +490,7 @@ describe('CollectionView consumer compatibility', () => {
     await vi.advanceTimersByTimeAsync(0)
     await vi.advanceTimersByTimeAsync(0)
 
-    await fireEvent.click(
-      screen.getByRole('button', { name: 'Descargar el texto de la colección' })
-    )
+    await fireEvent.click(screen.getByRole('button', { name: 'Exportar' }))
     await fireEvent.click(screen.getByRole('menuitem', { name: 'Texto (.txt)' }))
     await vi.advanceTimersByTimeAsync(0)
 
@@ -444,9 +503,7 @@ describe('CollectionView consumer compatibility', () => {
     await vi.advanceTimersByTimeAsync(0)
     await vi.advanceTimersByTimeAsync(0)
 
-    await fireEvent.click(
-      screen.getByRole('button', { name: 'Descargar el texto de la colección' })
-    )
+    await fireEvent.click(screen.getByRole('button', { name: 'Exportar' }))
     expect(screen.getByRole('menu')).toBeInTheDocument()
     const callsBefore = vi.mocked(exportCollectionOcrText).mock.calls.length
 
@@ -1019,7 +1076,7 @@ describe('CollectionView import flow', () => {
 
     render(CollectionView, { collectionId: 'col-1' })
 
-    await fireEvent.click(screen.getByRole('button', { name: /Importar documento/ }))
+    await chooseTransfer('Importar', 'Importar documentos')
 
     await waitFor(() => {
       expect(fileImportRef.classifyFiles).toHaveBeenCalledWith([sourcePath])
@@ -1062,12 +1119,12 @@ describe('CollectionView import flow', () => {
     }) as never)
 
     const first = render(CollectionView, { collectionId: 'col-1' })
-    await fireEvent.click(screen.getByRole('button', { name: /Importar documento/ }))
+    await chooseTransfer('Importar', 'Importar documentos')
     await waitFor(() => expect(importRequests()).toHaveLength(1))
     first.unmount()
 
     render(CollectionView, { collectionId: 'col-1' })
-    const again = screen.getByRole('button', { name: /Importar documento/ })
+    const again = screen.getByRole('button', { name: 'Importar' })
     expect(again).toBeDisabled()
 
     finishImport({ outcome: 'imported', itemId: 'item-new', title: 'photo', assets: 1 })
@@ -1084,7 +1141,7 @@ describe('CollectionView import flow', () => {
 
     render(CollectionView, { collectionId: 'col-1' })
 
-    await fireEvent.click(screen.getByRole('button', { name: /Importar documento/ }))
+    await chooseTransfer('Importar', 'Importar documentos')
 
     await waitFor(() => {
       expect(invoke).toHaveBeenCalledWith('corpus_import_path', {
@@ -1111,7 +1168,7 @@ describe('CollectionView import flow', () => {
 
     render(CollectionView, { collectionId: 'col-1' })
 
-    await fireEvent.click(screen.getByRole('button', { name: /Importar documento/ }))
+    await chooseTransfer('Importar', 'Importar documentos')
 
     await waitFor(() => {
       expect(
@@ -1141,7 +1198,7 @@ describe('CollectionView import flow', () => {
     try {
       render(CollectionView, { collectionId: 'col-1' })
 
-      await fireEvent.click(screen.getByRole('button', { name: /Importar documento/ }))
+      await chooseTransfer('Importar', 'Importar documentos')
 
       await waitFor(() => {
         expect(
@@ -1172,7 +1229,7 @@ describe('CollectionView import flow', () => {
 
     render(CollectionView, { collectionId: 'col-1' })
 
-    await fireEvent.click(screen.getByRole('button', { name: /Import document/ }))
+    await chooseTransfer('Import', 'Import documents')
 
     await waitFor(() => {
       expect(
@@ -1191,7 +1248,7 @@ describe('CollectionView import flow', () => {
 
     render(CollectionView, { collectionId: 'col-1' })
 
-    await fireEvent.click(screen.getByRole('button', { name: /Importar documento/ }))
+    await chooseTransfer('Importar', 'Importar documentos')
 
     await waitFor(() => {
       expect(screen.getAllByText(/no item item-x/).length).toBeGreaterThan(0)
@@ -1206,7 +1263,7 @@ describe('CollectionView import flow', () => {
     answerImports({ [sourcePath]: 'duplicate' })
 
     render(CollectionView, { collectionId: 'col-1' })
-    await fireEvent.click(screen.getByRole('button', { name: /Importar documento/ }))
+    await chooseTransfer('Importar', 'Importar documentos')
 
     await waitFor(() => {
       expect(
@@ -1223,7 +1280,7 @@ describe('CollectionView import flow', () => {
     answerImports({ [sourcePath]: 'duplicate' })
 
     render(CollectionView, { collectionId: 'col-1' })
-    await fireEvent.click(screen.getByRole('button', { name: /Importar documento/ }))
+    await chooseTransfer('Importar', 'Importar documentos')
 
     await waitFor(() => {
       expect(
@@ -1247,7 +1304,7 @@ describe('CollectionView import flow', () => {
     })
 
     render(CollectionView, { collectionId: 'col-1' })
-    await fireEvent.click(screen.getByRole('button', { name: /Importar documento/ }))
+    await chooseTransfer('Importar', 'Importar documentos')
 
     await waitFor(() => {
       expect(
@@ -1263,7 +1320,7 @@ describe('CollectionView import flow', () => {
 
     render(CollectionView, { collectionId: 'col-1' })
 
-    await fireEvent.click(screen.getByRole('button', { name: /Importar documento/ }))
+    await chooseTransfer('Importar', 'Importar documentos')
 
     expect(screen.queryByText('Importando archivos')).not.toBeInTheDocument()
 
@@ -1307,7 +1364,7 @@ describe('CollectionView import flow', () => {
 
     render(CollectionView, { collectionId: 'col-1' })
 
-    await fireEvent.click(screen.getByRole('button', { name: /Importar documento/ }))
+    await chooseTransfer('Importar', 'Importar documentos')
 
     await waitFor(() => {
       expect(importRequests()).toEqual([
@@ -1356,7 +1413,7 @@ describe('CollectionView import flow', () => {
 
     render(CollectionView, { collectionId: 'col-1' })
 
-    await fireEvent.click(screen.getByRole('button', { name: /Importar documento/ }))
+    await chooseTransfer('Importar', 'Importar documentos')
 
     await waitFor(() => {
       expect(screen.getByRole('region', { name: 'Resumen de importación' })).toBeInTheDocument()
@@ -1380,7 +1437,7 @@ describe('CollectionView import flow', () => {
 
     render(CollectionView, { collectionId: 'col-1' })
 
-    await fireEvent.click(screen.getByRole('button', { name: /Importar documento/ }))
+    await chooseTransfer('Importar', 'Importar documentos')
 
     await waitFor(() => {
       expect(screen.getByText(/importing broken\.png.*disk full/)).toBeInTheDocument()
@@ -1438,7 +1495,7 @@ describe('CollectionView import flow', () => {
 
     render(CollectionView, { collectionId: 'col-1' })
 
-    await fireEvent.click(screen.getByRole('button', { name: /Importar documento/ }))
+    await chooseTransfer('Importar', 'Importar documentos')
 
     await waitFor(() => {
       expect(screen.getByText(/importing a\.png.*copy failed a/)).toBeInTheDocument()
@@ -1481,7 +1538,7 @@ describe('CollectionView import flow', () => {
     })
   })
 
-  it('imports a dropped folder file by file, each with its path inside the folder', async () => {
+  it.each(['drop', 'picker'])('imports a folder with relative paths via %s', async (source) => {
     const folder = 'C:/Fondo'
     const inside = [
       { sourcePath: 'C:/Fondo/portada.jpg', relativePath: 'Fondo/portada.jpg' },
@@ -1502,7 +1559,12 @@ describe('CollectionView import flow', () => {
     render(CollectionView, { collectionId: 'col-1' })
     await waitFor(() => expect(dragDropRef.handler).toBeDefined())
 
-    dragDropRef.handler?.({ payload: { type: 'drop', paths: [folder] } })
+    if (source === 'drop') {
+      dragDropRef.handler?.({ payload: { type: 'drop', paths: [folder] } })
+    } else {
+      fileImportRef.pickFolder.mockResolvedValueOnce(folder)
+      await chooseTransfer('Importar', 'Importar carpeta')
+    }
 
     await waitFor(() => {
       expect(invoke).toHaveBeenCalledWith('corpus_import_path', {
@@ -2423,14 +2485,7 @@ describe('CollectionView export flow', () => {
 
   async function openExportDialog() {
     render(CollectionView, { collectionId: 'col-1' })
-    await waitFor(() => {
-      expect(
-        screen.getByRole('button', { name: 'Descargar archivo para EntropIA Web' })
-      ).toBeInTheDocument()
-    })
-    await fireEvent.click(
-      screen.getByRole('button', { name: 'Descargar archivo para EntropIA Web' })
-    )
+    await chooseTransfer('Exportar', 'Descargar archivo para EntropIA Web')
     await waitFor(() => {
       expect(screen.getByRole('dialog')).toBeInTheDocument()
     })
@@ -2474,7 +2529,7 @@ describe('CollectionView export flow', () => {
     })
     publishRef.listWebSites.mockResolvedValueOnce({ cuenta: 'ana@example.org', sitios: [] })
     render(CollectionView, { collectionId: 'col-1' })
-    await fireEvent.click(await screen.findByRole('button', { name: 'Exportar a EntropIA Web' }))
+    await chooseTransfer('Exportar', 'Exportar a EntropIA Web')
 
     await waitFor(() => {
       expect(screen.getByRole('checkbox', { name: /imágenes y los PDF/ })).toBeChecked()
@@ -2485,7 +2540,8 @@ describe('CollectionView export flow', () => {
     expect(screen.queryByText(/archivo/)).not.toBeInTheDocument()
     expect(screen.queryByRole('checkbox', { name: /llave de IA/ })).not.toBeInTheDocument()
 
-    await fireEvent.click(screen.getByRole('button', { name: 'Exportar' }))
+    const dialog = within(screen.getByRole('dialog'))
+    await fireEvent.click(dialog.getByRole('button', { name: 'Exportar' }))
 
     expect(
       await screen.findByText('Exportada a EntropIA Web, en «Cartas»: 3 documento(s).')
@@ -2631,14 +2687,7 @@ describe('CollectionView export flow — AI key', () => {
 
   async function openExportDialog() {
     render(CollectionView, { collectionId: 'col-1' })
-    await waitFor(() => {
-      expect(
-        screen.getByRole('button', { name: 'Descargar archivo para EntropIA Web' })
-      ).toBeInTheDocument()
-    })
-    await fireEvent.click(
-      screen.getByRole('button', { name: 'Descargar archivo para EntropIA Web' })
-    )
+    await chooseTransfer('Exportar', 'Descargar archivo para EntropIA Web')
     await waitFor(() => {
       expect(screen.getByRole('dialog')).toBeInTheDocument()
     })
@@ -2702,9 +2751,7 @@ describe('CollectionView export flow — AI key', () => {
     expect(keyCheckbox()).toBeChecked()
 
     await fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }))
-    await fireEvent.click(
-      screen.getByRole('button', { name: 'Descargar archivo para EntropIA Web' })
-    )
+    await chooseTransfer('Exportar', 'Descargar archivo para EntropIA Web')
 
     await waitFor(() => {
       expect(screen.getByRole('dialog')).toBeInTheDocument()

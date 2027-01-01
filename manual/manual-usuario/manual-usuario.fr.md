@@ -355,7 +355,7 @@ Les cartes affichent des décomptes résumés. Quand vous ouvrez une collection,
 
 ### 4.2. Importer des fichiers
 
-Dans une collection, cliquez sur **Importer un document** ou faites glisser les fichiers sur elle. Vous pouvez sélectionner plusieurs fichiers.
+Dans une collection, cliquez sur **Importer → Importer des documents** ou faites glisser les fichiers sur elle. Vous pouvez sélectionner plusieurs fichiers.
 
 | Type | Extensions pouvant être importées |
 |---|---|
@@ -374,7 +374,7 @@ Pendant l’importation, **Résumé de l’importation** indique quel fichier es
 <a id="internet-archive"></a>
 ### 4.3. Importer depuis Internet Archive
 
-Vous pouvez récupérer des PDF et des images publics d’[archive.org](https://archive.org) sans les télécharger à la main. Ouvrez la boîte de dialogue depuis **Accueil → Importer → Depuis Internet Archive** ou, dans une collection, avec le bouton **Importer depuis Internet Archive** à côté d’**Importer un document**. La boîte de dialogue occupe presque toute la fenêtre : à gauche, les **Résultats** ; à droite, la **Notice sélectionnée** avec ses **Fichiers**.
+Vous pouvez récupérer des PDF et des images publics d’[archive.org](https://archive.org) sans les télécharger à la main. Ouvrez la boîte de dialogue depuis **Accueil → Importer → Depuis Internet Archive** ou, dans une collection, depuis **Importer → Importer depuis Internet Archive**. La boîte de dialogue occupe presque toute la fenêtre : à gauche, les **Résultats** ; à droite, la **Notice sélectionnée** avec ses **Fichiers**.
 
 1. Dans **Découverte**, choisissez comment trouver le matériel :
    - **Recherche :** remplissez **Texte libre**, **Titre**, **Auteur** ou les années **De l’année** / **À l’année** et cliquez sur **Rechercher dans l’archive**. **Résultats par page** modifie le nombre de résultats affichés à la fois ; **Précédent** et **Suivant** parcourent les pages.
@@ -418,7 +418,7 @@ Dans la collection, **Rechercher des documents...** interroge les noms, les donn
 
 ### 4.6. Exporter une collection
 
-**Exporter vers EntropIA Web** envoie la collection directement sur votre compte.
+Ouvrez **Exporter** à côté du champ de recherche de documents. **Exporter vers EntropIA Web** envoie la collection directement sur votre compte.
 
 La collection propose deux téléchargements :
 

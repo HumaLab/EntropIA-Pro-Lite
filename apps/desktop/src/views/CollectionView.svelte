@@ -7,7 +7,7 @@
   import { resolveDropPaneId } from '$lib/pane-drop-target'
   import { currentPaneRects } from '$lib/pane-rects'
   import { formatNumber, locale, t, type I18nKey } from '$lib/i18n'
-  import { pickFiles } from '$lib/file-import'
+  import { pickFiles, pickFolder } from '$lib/file-import'
   import {
     importSocialThreads,
     parseSocialFiles,
@@ -67,8 +67,9 @@
     VirtualGrid,
     Checkbox,
   } from '@entropia/ui'
-  import type { ToolbarMenuItem } from '@entropia/ui'
+  import type { ActionIconName, ToolbarMenuItem } from '@entropia/ui'
   import CollectionAnalysisPanel from './CollectionAnalysisPanel.svelte'
+  import AppPackageImportDialog from './AppPackageImportDialog.svelte'
   import InternetArchiveDialog from './InternetArchiveDialog.svelte'
   import { SvelteMap } from 'svelte/reactivity'
   import { ThumbnailQueue, updateThumbnailMeta, type ThumbnailRequest } from '$lib/thumbnail-queue'
@@ -109,7 +110,6 @@
   let ownExporting = $state(false)
   const importing = $derived(ownImporting || isInflight(importKey))
   const exporting = $derived(ownExporting || isInflight(exportKey))
-  let textExportMenuOpen = $state(false)
   /** Where the last collection text export was written; cleared on dismiss or a new export. */
   let textExportSavedPath = $state<string | null>(null)
   const ENTROPIA_WEB_IMPORT_URL = 'https://hlab.com.ar/investigacion/importar-entropia'
@@ -150,22 +150,87 @@
   })
   /** The outcome of the last import of posts and comments. */
   let socialSummary = $state<string | null>(null)
-  const TEXT_EXPORT_FORMATS: Array<{ format: CollectionOcrExportFormat; label: I18nKey }> = [
-    { format: 'txt', label: 'collection.ocrExport.txt' },
-    { format: 'markdown', label: 'collection.ocrExport.markdown' },
-    { format: 'pdf', label: 'collection.ocrExport.pdf' },
-    { format: 'docx', label: 'collection.ocrExport.docx' },
-    { format: 'csv', label: 'collection.ocrExport.csv' },
+  let showIaDialog = $state(false)
+  let showAppDialog = $state(false)
+  const currentLocale = locale
+  const importLabel = $derived($currentLocale && t('home.actions.import'))
+  const exportLabel = $derived($currentLocale && t('collection.publish.confirm'))
+  const importItems = $derived<ToolbarMenuItem[]>([
+    {
+      id: 'documents',
+      label: $currentLocale && t('collection.importDocuments'),
+      icon: 'file-plus',
+      disabled: importing,
+      onselect: () => void handleImport(),
+    },
+    {
+      id: 'folder',
+      label: $currentLocale && t('collection.importFolder'),
+      icon: 'folder',
+      disabled: importing,
+      onselect: () => void handleImport('folder'),
+    },
+    {
+      id: 'archive',
+      label: $currentLocale && t('collection.importFromInternetArchive'),
+      icon: 'download',
+      disabled: importing,
+      onselect: () => (showIaDialog = true),
+    },
+    {
+      id: 'social',
+      label: $currentLocale && t('collection.social.import'),
+      icon: 'message-circle-plus',
+      disabled: importing,
+      onselect: () => void handleImportSocial(),
+    },
+    { kind: 'separator', id: 'batch' },
+    { kind: 'heading', id: 'destination', label: $currentLocale && t('collection.importAppDestination') },
+    {
+      id: 'app',
+      label: $currentLocale && t('collection.importApp'),
+      icon: 'import',
+      disabled: importing,
+      onselect: () => (showAppDialog = true),
+    },
+  ])
+
+  const TEXT_EXPORT_FORMATS: Array<{
+    format: CollectionOcrExportFormat
+    label: I18nKey
+    icon: ActionIconName
+  }> = [
+    { format: 'txt', label: 'collection.ocrExport.txt', icon: 'file-text' },
+    { format: 'markdown', label: 'collection.ocrExport.markdown', icon: 'file-markdown' },
+    { format: 'pdf', label: 'collection.ocrExport.pdf', icon: 'file' },
+    { format: 'docx', label: 'collection.ocrExport.docx', icon: 'file-docx' },
+    { format: 'csv', label: 'collection.ocrExport.csv', icon: 'file-spreadsheet' },
   ]
-  const textExportItems = $derived<ToolbarMenuItem[]>(
-    TEXT_EXPORT_FORMATS.map((option) => ({
+  const exportItems = $derived<ToolbarMenuItem[]>([
+    { kind: 'heading', id: 'text', label: $currentLocale && t('collection.ocrExport.trigger') },
+    ...TEXT_EXPORT_FORMATS.map((option) => ({
       id: option.format,
-      label: $currentLocale ? t(option.label) : '',
+      label: $currentLocale && t(option.label),
+      icon: option.icon,
       disabled: exporting,
       onselect: () => void handleExportText(option.format),
-    }))
-  )
-  let showIaDialog = $state(false)
+    })),
+    { kind: 'separator', id: 'web' },
+    {
+      id: 'direct',
+      label: $currentLocale && t('collection.publishWeb'),
+      icon: 'send',
+      disabled: exporting,
+      onselect: () => void handleExportJson(true),
+    },
+    {
+      id: 'manual',
+      label: $currentLocale && t('collection.export'),
+      icon: 'download',
+      disabled: exporting,
+      onselect: () => void handleExportJson(),
+    },
+  ])
   type ImportSummary = {
     imported: number
     skipped: number
@@ -189,7 +254,6 @@
   // handling events — a leaked drop handler imports every later drop once
   // more (drop-dup fix).
   let destroyed = false
-  const currentLocale = locale
   let itemsLoadRequestId = 0
   let itemAssetsLoadRequestId = 0
   // Where the viewport currently sits, in card rows. Thumbnail priority is
@@ -840,7 +904,7 @@
    * so the same "Importar fuentes" dialog on Inicio can call the engine too.
    */
   /**
-   * `expandFolders`: the paths came from a drop, where any of them may be a
+   * `expandFolders`: a picked folder or dropped paths may contain a
    * folder; its files are imported with their path inside it.
    */
   async function importClassifiedPaths(
@@ -909,7 +973,7 @@
 
   let pickingFiles = false
 
-  async function handleImport() {
+  async function handleImport(source: 'files' | 'folder' = 'files') {
     if (pickingFiles) return
     error = null
 
@@ -918,7 +982,13 @@
     let selectedPaths: string[]
     pickingFiles = true
     try {
-      selectedPaths = await pickFiles()
+      if (source === 'folder') {
+        const folder = await pickFolder()
+        if (!folder) return
+        selectedPaths = [folder]
+      } else {
+        selectedPaths = await pickFiles()
+      }
     } catch (e) {
       error = formatImportStageError('Failed to import files', 'selecting files', e)
       return
@@ -932,7 +1002,9 @@
     importSummary = null
     importProgress = null
     const key = importKey
-    await trackInflight(key, () => importClassifiedPaths(selectedPaths, 'Failed to import files'))
+    await trackInflight(key, () =>
+      importClassifiedPaths(selectedPaths, 'Failed to import files', source === 'folder')
+    )
     ownImporting = false
   }
 
@@ -1014,6 +1086,19 @@
     await loadItems()
     notifyExplorerCollectionChanged()
     analysisRefreshToken++
+  }
+
+  async function handleAppImported(id: string) {
+    showAppDialog = false
+    // App packages belong to their batch collection, as in ImportSourcesFlow.
+    let collectionName = t('collection.documentsFallback')
+    try {
+      const found = await getStore().collections.findById(id)
+      if (found) collectionName = found.name
+    } catch {
+      // The name is best effort; the imported collection can still be opened.
+    }
+    navigation.navigate({ name: 'collection', id, collectionName })
   }
 
   function formatBytes(bytes: number): string {
@@ -1164,7 +1249,6 @@
   }
 
   async function handleExportText(format: CollectionOcrExportFormat) {
-    textExportMenuOpen = false
     textExportSavedPath = null
     try {
       ownExporting = true
@@ -1432,71 +1516,31 @@
             onclear={handleClearSearch}
           />
         </div>
-        <Button
-          variant="primary"
-          iconOnly
-          aria-label={$currentLocale && t('collection.import')}
-          title={$currentLocale && t('collection.import')}
-          onclick={handleImport}
-          disabled={importing}
-        >
-          <ActionIcon name="import" size={20} />
-        </Button>
-        <Button
-          variant="secondary"
-          iconOnly
-          aria-label={$currentLocale && t('collection.importFromInternetArchive')}
-          title={$currentLocale && t('collection.importFromInternetArchive')}
-          onclick={() => (showIaDialog = true)}
-          disabled={importing}
-        >
-          <ActionIcon name="download" size={20} />
-        </Button>
-        <Button
-          variant="secondary"
-          iconOnly
-          aria-label={$currentLocale && t('collection.publishWeb')}
-          title={$currentLocale && t('collection.publishWeb')}
-          onclick={() => void handleExportJson(true)}
-          disabled={exporting}
-        >
-          <ActionIcon name="send" size={20} />
-        </Button>
-        <Button
-          variant="secondary"
-          iconOnly
-          aria-label={$currentLocale && t('collection.social.import')}
-          title={$currentLocale && t('collection.social.import')}
-          onclick={() => void handleImportSocial()}
-          disabled={importing}
-        >
-          <ActionIcon name="message-circle-plus" size={20} />
-        </Button>
-        <Button
-          variant="secondary"
-          iconOnly
-          aria-label={$currentLocale && t('collection.export')}
-          title={$currentLocale && t('collection.export')}
-          onclick={() => void handleExportJson()}
-          disabled={exporting}
-        >
-          <ActionIcon name="export" size={20} />
-        </Button>
-        <ToolbarMenu
-          label={$currentLocale && t('collection.ocrExport.trigger')}
-          items={textExportItems}
-          bind:open={textExportMenuOpen}
-        >
+        <ToolbarMenu label={importLabel} items={importItems} align="end">
+          {#snippet trigger(props)}
+            <Button
+              {...props}
+              variant="primary"
+              iconOnly
+              aria-label={importLabel}
+              title={importLabel}
+              disabled={importing}
+            >
+              <ActionIcon name="import" size={20} />
+            </Button>
+          {/snippet}
+        </ToolbarMenu>
+        <ToolbarMenu label={exportLabel} items={exportItems} align="end">
           {#snippet trigger(props)}
             <Button
               {...props}
               variant="secondary"
               iconOnly
-              aria-label={$currentLocale && t('collection.ocrExport.trigger')}
-              title={$currentLocale && t('collection.ocrExport.trigger')}
+              aria-label={exportLabel}
+              title={exportLabel}
               disabled={exporting}
             >
-              <ActionIcon name="file-text" size={20} />
+              <ActionIcon name="export" size={20} />
             </Button>
           {/snippet}
         </ToolbarMenu>
@@ -1750,7 +1794,7 @@
         {#if !searchQuery}
           <!-- The header's import is an unlabeled icon; an empty collection
                names the action where its message asks for it. -->
-          <Button variant="primary" onclick={handleImport} disabled={importing}>
+          <Button variant="primary" onclick={() => void handleImport()} disabled={importing}>
             <ActionIcon name="import" size={16} />
             {t('collection.import')}
           </Button>
@@ -1823,6 +1867,13 @@
       <p class="page-continuation" data-testid="collection-page-loading">
         {$currentLocale && t('collection.loadingMore')}
       </p>
+    {/if}
+
+    {#if showAppDialog}
+      <AppPackageImportDialog
+        onClose={() => (showAppDialog = false)}
+        onImported={handleAppImported}
+      />
     {/if}
 
     {#if showIaDialog}
@@ -2056,10 +2107,9 @@
   }
 
   .collection-toolbar {
-    display: flex;
-    align-items: center;
-    justify-content: flex-end;
-    flex: 1;
+    flex-wrap: nowrap;
+    min-width: 0;
+    flex: 1 1 380px;
   }
 
   .collection-view__pipeline {
@@ -2069,8 +2119,8 @@
   }
 
   .collection-toolbar__search {
-    min-width: min(100%, 340px);
-    flex: 1 1 280px;
+    min-width: 0;
+    flex: 1;
   }
 
   /* One stretched cell: the analysis panel fills the slot on both axes and
@@ -2131,11 +2181,8 @@
   @container pane (max-width: 720px) {
     .collection-toolbar {
       width: 100%;
-      justify-content: stretch;
-    }
-
-    .collection-toolbar__search {
-      width: 100%;
+      flex-basis: auto;
+      gap: var(--space-2);
     }
   }
 

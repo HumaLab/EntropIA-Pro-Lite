@@ -355,7 +355,7 @@ Las tarjetas muestran recuentos resumidos. Al abrir una colección, el panel de 
 
 ### 4.2. Importar archivos
 
-Dentro de una colección, pulsá **Importar documento** o arrastrá los archivos sobre ella. Se permite seleccionar varios archivos.
+Dentro de una colección, pulsá **Importar → Importar documentos** o arrastrá los archivos sobre ella. Se permite seleccionar varios archivos.
 
 | Tipo | Extensiones que se pueden importar |
 |---|---|
@@ -374,7 +374,7 @@ Durante la importación, **Resumen de importación** informa qué archivo se pro
 <a id="internet-archive"></a>
 ### 4.3. Importar desde Internet Archive
 
-Podés traer PDF e imágenes públicos de [archive.org](https://archive.org) sin descargarlos a mano. Abrí el diálogo desde **Inicio → Importar → Desde Internet Archive** o, dentro de una colección, con el botón **Importar desde Internet Archive** junto a **Importar documento**. El diálogo ocupa casi toda la ventana: a la izquierda, los **Resultados**; a la derecha, el **Registro seleccionado** con sus **Archivos**.
+Podés traer PDF e imágenes públicos de [archive.org](https://archive.org) sin descargarlos a mano. Abrí el diálogo desde **Inicio → Importar → Desde Internet Archive** o, dentro de una colección, desde **Importar → Importar desde Internet Archive**. El diálogo ocupa casi toda la ventana: a la izquierda, los **Resultados**; a la derecha, el **Registro seleccionado** con sus **Archivos**.
 
 1. En **Descubrimiento**, elegí cómo encontrar el material:
    - **Buscar:** completá **Texto libre**, **Título**, **Autor** o los años **Desde el año** / **Hasta el año** y pulsá **Buscar en el archivo**. **Resultados por página** cambia cuántos se ven a la vez; **Anterior** y **Siguiente** recorren las páginas.
@@ -418,7 +418,7 @@ En la colección, **Buscar documentos...** consulta nombres, datos y contenido i
 
 ### 4.6. Exportar una colección
 
-**Exportar a EntropIA Web** envía la colección directamente a tu cuenta.
+Abrí **Exportar** junto al buscador de documentos. **Exportar a EntropIA Web** envía la colección directamente a tu cuenta.
 
 La colección ofrece dos descargas:
 

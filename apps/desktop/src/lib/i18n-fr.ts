@@ -3503,8 +3503,11 @@ export const fr: PartialDictionary = {
   'collection.searchPlaceholder': 'Rechercher des documents...',
   'collection.import': 'Importer un document',
   'collection.importFromInternetArchive': 'Importer depuis Internet Archive',
-  'collection.social.import':
-    'Importer des publications et des commentaires (Facebook, Instagram, X, CSV)',
+  'collection.importDocuments': 'Importer des documents',
+  'collection.importFolder': 'Importer un dossier',
+  'collection.importApp': 'Importer depuis EntropIA App',
+  'collection.importAppDestination': 'Dans la collection du lot',
+  'collection.social.import': 'Importer des publications et des commentaires',
   'collection.social.filter': 'Publications et commentaires',
   'collection.social.card': '{count} commentaires',
   'collection.social.commentsHeading': 'Commentaires ({count})',

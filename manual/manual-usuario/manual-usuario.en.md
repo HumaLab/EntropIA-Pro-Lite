@@ -357,7 +357,7 @@ Cards show summary counts. When you open a collection, the statistics panel help
 
 ### 4.2. Import files
 
-Inside a collection, click **Import document** or drag the files onto it. You can select several files.
+Inside a collection, click **Import → Import documents** or drag the files onto it. You can select several files.
 
 | Type | Extensions you can import |
 |---|---|
@@ -376,7 +376,7 @@ During the import, **Import summary** reports which file is being processed, the
 <a id="internet-archive"></a>
 ### 4.3. Import from Internet Archive
 
-You can bring public PDFs and images from [archive.org](https://archive.org) without downloading them by hand. Open the dialog from **Home → Import → From Internet Archive** or, inside a collection, with the **Import from Internet Archive** button next to **Import document**. The dialog takes up almost the whole window: on the left, the **Results**; on the right, the **Selected record** with its **Files**.
+You can bring public PDFs and images from [archive.org](https://archive.org) without downloading them by hand. Open the dialog from **Home → Import → From Internet Archive** or, inside a collection, from **Import → Import from Internet Archive**. The dialog takes up almost the whole window: on the left, the **Results**; on the right, the **Selected record** with its **Files**.
 
 1. In **Discovery**, choose how to find the material:
    - **Search:** fill in **Free text**, **Title**, **Author** or the years **From year** / **To year** and click **Search the archive**. **Results per page** changes how many you see at once; **Previous** and **Next** move through the pages.
@@ -420,7 +420,7 @@ In the collection, **Search documents...** looks at names, data and indexed cont
 
 ### 4.6. Export a collection
 
-**Export to EntropIA Web** sends the collection directly to your account.
+Open **Export** next to the document search field. **Export to EntropIA Web** sends the collection directly to your account.
 
 The collection offers two downloads:
 

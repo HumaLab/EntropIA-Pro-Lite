@@ -355,7 +355,7 @@ Os cartões mostram contagens resumidas. Ao abrir uma coleção, o painel de est
 
 ### 4.2. Importar arquivos
 
-Dentro de uma coleção, clique em **Importar documento** ou arraste os arquivos sobre ela. É possível selecionar vários arquivos.
+Dentro de uma coleção, clique em **Importar → Importar documentos** ou arraste os arquivos sobre ela. É possível selecionar vários arquivos.
 
 | Tipo | Extensões que podem ser importadas |
 |---|---|
@@ -374,7 +374,7 @@ Durante a importação, o **Resumo da importação** informa qual arquivo está 
 <a id="internet-archive"></a>
 ### 4.3. Importar do Internet Archive
 
-Você pode trazer PDF e imagens públicos do [archive.org](https://archive.org) sem baixá-los à mão. Abra a caixa de diálogo em **Início → Importar → Do Internet Archive** ou, dentro de uma coleção, com o botão **Importar do Internet Archive** ao lado de **Importar documento**. A caixa de diálogo ocupa quase toda a janela: à esquerda, os **Resultados**; à direita, o **Registro selecionado** com seus **Arquivos**.
+Você pode trazer PDF e imagens públicos do [archive.org](https://archive.org) sem baixá-los à mão. Abra a caixa de diálogo em **Início → Importar → Do Internet Archive** ou, dentro de uma coleção, em **Importar → Importar do Internet Archive**. A caixa de diálogo ocupa quase toda a janela: à esquerda, os **Resultados**; à direita, o **Registro selecionado** com seus **Arquivos**.
 
 1. Em **Descoberta**, escolha como encontrar o material:
    - **Busca:** preencha **Texto livre**, **Título**, **Autor** ou os anos **Do ano** / **Até o ano** e clique em **Buscar no arquivo**. **Resultados por página** muda quantos aparecem de cada vez; **Anterior** e **Próxima** percorrem as páginas.
@@ -418,7 +418,7 @@ Na coleção, **Pesquisar documentos...** consulta nomes, dados e conteúdo inde
 
 ### 4.6. Exportar uma coleção
 
-**Exportar para o EntropIA Web** envia a coleção diretamente para a sua conta.
+Abra **Exportar** ao lado do campo de busca de documentos. **Exportar para o EntropIA Web** envia a coleção diretamente para a sua conta.
 
 A coleção oferece dois downloads:
 
