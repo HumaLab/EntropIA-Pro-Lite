@@ -982,6 +982,7 @@ mod tests {
                 "documents_text_update",
                 "engines_setup",
                 "entropia_status",
+                "extraction_schemas_create",
                 "import_sources_list",
                 "items_get",
                 "items_list",

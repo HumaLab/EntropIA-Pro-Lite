@@ -23,6 +23,7 @@ use super::approvals::{
 use super::jobs::JobsError;
 use crate::corpus::{self, CollectionDto, CollectionPatch, CorpusError, ItemPatch};
 use crate::processing::repository;
+use crate::processing::schema_extract::{self, ExtractionSchema, SchemaField};
 
 /// Longest request id an assistant may send.
 const REQUEST_ID_MAX_CHARS: usize = 128;
@@ -76,6 +77,14 @@ pub struct CreatedCollection {
     /// The revision `collections_update` names.
     pub updated_at: i64,
     /// False when this request id already created this collection.
+    pub created: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct CreatedSchema {
+    /// Use `schema:<id>` to process documents with this schema.
+    pub id: String,
+    pub name: String,
     pub created: bool,
 }
 
@@ -526,73 +535,111 @@ impl CorpusArchive {
         name: &str,
         description: Option<&str>,
     ) -> Result<CreatedCollection, JobsError> {
+        let hash = payload_hash(&["collection_create", name, description.unwrap_or("")]);
+        let (mut answer, created) =
+            self.create_once(client_id, request_id, "collection_create", &hash, |tx| {
+                let created: CollectionDto =
+                    corpus::create_collection(tx, name, description, None).map_err(from_corpus)?;
+                Ok(CreatedCollection {
+                    id: created.id,
+                    name: created.name,
+                    description: created.description,
+                    created_at: created.created_at,
+                    updated_at: created.updated_at,
+                    created: true,
+                })
+            })?;
+        answer.created = created;
+        if created {
+            self.events.notify(CorpusChange {
+                kind: "collection",
+                id: answer.id.clone(),
+                collection_id: answer.id.clone(),
+            });
+        }
+        Ok(answer)
+    }
+
+    pub fn create_schema(
+        &self,
+        client_id: &str,
+        request_id: &str,
+        name: String,
+        fields: Vec<SchemaField>,
+    ) -> Result<CreatedSchema, JobsError> {
+        let payload =
+            serde_json::to_string(&(&name, &fields)).map_err(|_| JobsError::unavailable())?;
+        let kind = "extraction_schema_create";
+        let hash = payload_hash(&[kind, &payload]);
+        let (mut answer, created) = self.create_once(client_id, request_id, kind, &hash, |tx| {
+            let mut schema = ExtractionSchema {
+                id: String::new(),
+                name,
+                fields,
+                model: String::new(),
+                clarifications: None,
+                output_example_json: None,
+            };
+            schema_extract::prepare_schema(&mut schema);
+            schema_extract::store_schema_in_transaction(tx, &schema, repository::now_ms())
+                .map_err(|detail| {
+                    if detail.starts_with("invalid_schema:") {
+                        from_corpus(CorpusError::InvalidArgument(detail))
+                    } else {
+                        from_corpus(CorpusError::Unavailable(detail))
+                    }
+                })?;
+            Ok(CreatedSchema {
+                id: schema.id,
+                name: schema.name,
+                created: true,
+            })
+        })?;
+        answer.created = created;
+        Ok(answer)
+    }
+
+    /// Serialize lookup, creation and response recording across concurrent callers.
+    fn create_once<T: Serialize + serde::de::DeserializeOwned>(
+        &self,
+        client_id: &str,
+        request_id: &str,
+        kind: &str,
+        hash: &str,
+        create: impl FnOnce(&rusqlite::Transaction<'_>) -> Result<T, JobsError>,
+    ) -> Result<(T, bool), JobsError> {
         check_request_id(request_id)?;
         let key = format!("agent:{client_id}:{request_id}");
-        let hash = payload_hash(&["collection_create", name, description.unwrap_or("")]);
-        let conn = self.connection()?;
-        conn.execute_batch("BEGIN IMMEDIATE")
+        let mut conn = self.connection()?;
+        let tx = conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
             .map_err(|_| JobsError::unavailable())?;
-        let result = (|| {
-            if let Some(previous) = repository::find_request(&conn, &key)
-                .map_err(|error| from_corpus(CorpusError::Unavailable(error)))?
-            {
-                if previous.payload_hash != hash {
-                    return Err(refusal(
-                        "invalid_argument",
-                        format!("El pedido {request_id} ya se usó con otros datos: usá otro `requestId`."),
-                    ));
-                }
-                let stored: CreatedCollection = previous
-                    .response_json
-                    .as_deref()
-                    .and_then(|json| serde_json::from_str(json).ok())
-                    .ok_or_else(JobsError::unavailable)?;
-                return Ok(CreatedCollection {
-                    created: false,
-                    ..stored
-                });
+        let (answer, created) = if let Some(previous) = repository::find_request(&tx, &key)
+            .map_err(|error| from_corpus(CorpusError::Unavailable(error)))?
+        {
+            if previous.payload_hash != hash {
+                return Err(refusal(
+                    "invalid_argument",
+                    format!(
+                        "El pedido {request_id} ya se usó con otros datos: usá otro `requestId`."
+                    ),
+                ));
             }
-            let created: CollectionDto =
-                corpus::create_collection(&conn, name, description, None).map_err(from_corpus)?;
-            let answer = CreatedCollection {
-                id: created.id,
-                name: created.name,
-                description: created.description,
-                created_at: created.created_at,
-                updated_at: created.updated_at,
-                created: true,
-            };
+            let stored = previous
+                .response_json
+                .as_deref()
+                .and_then(|json| serde_json::from_str(json).ok())
+                .ok_or_else(JobsError::unavailable)?;
+            (stored, false)
+        } else {
+            let answer = create(&tx)?;
             let json = serde_json::to_string(&answer).map_err(|_| JobsError::unavailable())?;
-            repository::record_request(
-                &conn,
-                &key,
-                "collection_create",
-                None,
-                &hash,
-                &json,
-                repository::now_ms(),
-            )
-            .map_err(|error| from_corpus(CorpusError::Unavailable(error)))?;
-            Ok(answer)
-        })();
-        match result {
-            Ok(answer) => {
-                conn.execute_batch("COMMIT")
-                    .map_err(|_| JobsError::unavailable())?;
-                if answer.created {
-                    self.events.notify(CorpusChange {
-                        kind: "collection",
-                        id: answer.id.clone(),
-                        collection_id: answer.id.clone(),
-                    });
-                }
-                Ok(answer)
-            }
-            Err(error) => {
-                let _ = conn.execute_batch("ROLLBACK");
-                Err(error)
-            }
-        }
+            repository::record_request(&tx, &key, kind, None, hash, &json, repository::now_ms())
+                .map_err(|error| from_corpus(CorpusError::Unavailable(error)))?;
+            (answer, true)
+        };
+        tx.commit().map_err(|_| JobsError::unavailable())?;
+        Ok((answer, created))
     }
 
     /// Ask the owner to replace one page's recognized text. Everything that

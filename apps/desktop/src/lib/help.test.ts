@@ -334,6 +334,16 @@ describe('describeHelpStep (T24)', () => {
     ).toBe('Read from the repository: README.md')
   })
 
+  it('names the extraction schema without exposing the request id', () => {
+    const step = {
+      tool: 'extraction_schemas_create',
+      args: '{"requestId":"r-1","name":"PortADa-Extract","fields":[{"name":"Título"}]}',
+      status: 'ok' as const,
+    }
+    expect(describeHelpStep(step, 'es')).toBe('Creó el esquema de Lotes «PortADa-Extract»')
+    expect(describeHelpStep(step, 'en')).toBe('Created the “PortADa-Extract” extraction schema')
+  })
+
   it('marks denied and failed steps in both languages', () => {
     expect(describeHelpStep({ tool: 'collections_list', args: '{}', status: 'denied' }, 'es')).toBe(
       'Listó colecciones (denegado)'

@@ -319,6 +319,7 @@ async fn entropia_status_reports_the_archive_counts_and_the_tool_list() {
             "documents_text_update",
             "engines_setup",
             "entropia_status",
+            "extraction_schemas_create",
             "import_sources_list",
             "items_get",
             "items_list",
@@ -878,7 +879,7 @@ async fn every_tool_declares_whether_it_changes_the_archive_and_stays_closed_wor
         )
         .await;
     let tools = body["result"]["tools"].as_array().expect("tools").clone();
-    assert_eq!(tools.len(), 35);
+    assert_eq!(tools.len(), 36);
     let writes = [
         "processing_prepare",
         "processing_set_priority",
@@ -888,6 +889,7 @@ async fn every_tool_declares_whether_it_changes_the_archive_and_stays_closed_wor
         "research_start",
         "research_cancel",
         "collections_create",
+        "extraction_schemas_create",
         "collections_delete",
         "collections_update",
         "items_update",
@@ -939,7 +941,7 @@ async fn every_tool_publishes_a_strict_input_schema() {
         .expect("tools/list answers with an array")
         .clone();
 
-    let expected: [(&str, &[&str]); 35] = [
+    let expected: [(&str, &[&str]); 36] = [
         ("approvals_status", &["approvalId"]),
         ("collections_create", &["description", "name", "requestId"]),
         ("collections_delete", &["collectionId"]),
@@ -962,6 +964,10 @@ async fn every_tool_publishes_a_strict_input_schema() {
         ),
         ("engines_setup", &["action", "apis", "engines"]),
         ("entropia_status", &[]),
+        (
+            "extraction_schemas_create",
+            &["fields", "name", "requestId"],
+        ),
         (
             "import_sources_list",
             &["cursor", "folder", "limit", "subfolder"],
@@ -1047,6 +1053,12 @@ async fn every_tool_publishes_a_strict_input_schema() {
             .find(|candidate| candidate["name"] == tool)
             .unwrap_or_else(|| panic!("{tool} is published"));
         let schema = &published["inputSchema"];
+        if tool == "extraction_schemas_create" {
+            let description = published["description"].as_str().unwrap();
+            assert!(description.contains("preguntá al usuario qué campos extraer"));
+            assert!(description.contains("Nunca los inventes"));
+            assert_eq!(schema["properties"]["fields"]["minItems"], 1);
+        }
         assert_eq!(schema["type"], "object", "{tool}");
         assert_eq!(
             schema["additionalProperties"], false,
@@ -2592,6 +2604,81 @@ impl Harness {
         conn.query_row("SELECT count(*) FROM collections", [], |row| row.get(0))
             .unwrap()
     }
+}
+
+#[tokio::test]
+async fn extraction_schemas_create_requires_fields_and_creates_one_version_once() {
+    let harness = harness().await;
+    let (client, token) = harness.pair("OpenCode");
+    let tool = "extraction_schemas_create";
+    let args = json!({
+        "requestId": "schema1", "name": " PortADa-Extract ",
+        "fields": [
+            {"name": " barco "},
+            {"name": "cargas", "type": "group", "repeatable": true, "children": [
+                {"name": " clase ", "required": true, "allowedValues": [" A ", "B"]}
+            ]}
+        ]
+    });
+    let count = || {
+        let conn = crate::db::open::open_archive_connection(&harness.db_path()).unwrap();
+        conn.query_row("SELECT count(*) FROM extraction_schemas", [], |row| {
+            row.get::<_, i64>(0)
+        })
+        .unwrap()
+    };
+    let before = count();
+    let denied = harness.refusal(&token, tool, args.clone()).await;
+    assert_eq!(denied["error"], ERROR_FORBIDDEN_SCOPE);
+    assert_eq!(count(), before);
+    harness.grant(&client, true, false);
+    for fields in [
+        json!([]),
+        json!([{"name":"barco"}, {"name":" BARCO "}]),
+        json!([{"name":"barco", "allowed_values":[]}]),
+    ] {
+        let mut invalid = args.clone();
+        invalid["fields"] = fields;
+        let error = harness.refusal(&token, tool, invalid).await;
+        assert_eq!(error["error"], ERROR_INVALID_ARGUMENT);
+    }
+    let mut supplied_id = args.clone();
+    supplied_id["id"] = json!("existing");
+    let missing_fields = json!({"requestId": "schema1", "name": "PortADa-Extract"});
+    for invalid in [missing_fields, supplied_id] {
+        let error = harness.refusal(&token, tool, invalid).await;
+        assert_eq!(error["error"], ERROR_INVALID_ARGUMENT);
+    }
+    assert_eq!(count(), before);
+
+    let created = harness.payload(&token, tool, args.clone()).await;
+    assert_eq!(created["name"], "PortADa-Extract");
+    assert_eq!(created["created"], true);
+    let replay = harness.payload(&token, tool, args.clone()).await;
+    assert_eq!(replay["id"], created["id"]);
+    assert_eq!(replay["created"], false);
+    let mut changed = args;
+    changed["fields"][0]["name"] = json!("puerto");
+    let conflict = harness.refusal(&token, tool, changed).await;
+    assert_eq!(conflict["error"], ERROR_INVALID_ARGUMENT);
+    assert_eq!(count(), before + 1);
+
+    let conn = crate::db::open::open_archive_connection(&harness.db_path()).unwrap();
+    let version = crate::processing::schema_extract::latest_schema_version(
+        &conn,
+        created["id"].as_str().unwrap(),
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(version.version_no, 1);
+    let fields: Value = serde_json::from_str(&version.fields_json).unwrap();
+    assert_eq!(fields[0]["name"], "barco");
+    assert_eq!(fields[0]["type"], "text");
+    assert_eq!(fields[1]["repeatable"], true);
+    let child = &fields[1]["children"][0];
+    assert_eq!(child["name"], "clase");
+    assert_eq!(child["required"], true);
+    assert_eq!(child["allowed_values"], json!(["A", "B"]));
 }
 
 #[tokio::test]

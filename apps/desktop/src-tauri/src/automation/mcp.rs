@@ -40,8 +40,8 @@ use crate::automation::access::{AgentAccess, Principal, Scope};
 use crate::automation::approvals::{Approval, ApprovalAction, ApprovalRequest, ApprovalStore};
 use crate::automation::audit::{AuditLine, AuditLog};
 use crate::automation::corpus_tools::{
-    CorpusArchive, CorpusEvents, CreatedCollection, ImportRequest, ImportSources, IndexedItem,
-    NamedImportRequest, TextReplacement, UpdatedItem,
+    CorpusArchive, CorpusEvents, CreatedCollection, CreatedSchema, ImportRequest, ImportSources,
+    IndexedItem, NamedImportRequest, TextReplacement, UpdatedItem,
 };
 use crate::automation::jobs::{
     ControlReport, JobDetail, JobsArchive, JobsError, JobsPage, PrepareReport,
@@ -52,6 +52,7 @@ use crate::automation::read::{
 };
 use crate::automation::server::{app_version, profile_name, variant_name, PROTOCOL};
 use crate::corpus::{CollectionDto, CollectionPatch};
+use crate::processing::schema_extract::{FieldType, SchemaField};
 
 /// Name the endpoint answers `initialize` with.
 pub const SERVER_NAME: &str = "entropia";
@@ -87,6 +88,7 @@ const TOOL_PROCESSING_START: &str = "processing_start";
 const TOOL_DOCUMENTS_PROCESS: &str = "documents_process";
 const TOOL_PROCESSING_CONTROL: &str = "processing_control";
 const TOOL_APPROVALS_STATUS: &str = "approvals_status";
+const TOOL_SCHEMAS_CREATE: &str = "extraction_schemas_create";
 const TOOL_COLLECTIONS_CREATE: &str = "collections_create";
 const TOOL_COLLECTIONS_UPDATE: &str = "collections_update";
 const TOOL_ITEMS_UPDATE: &str = "items_update";
@@ -310,6 +312,50 @@ pub struct ProcessingPrepareParams {
     /// `ocr`, `embeddings`, `ner`, `triples`, `ocr_correction`, `summary`, or
     /// `schema:<id>`.
     pub operations: Vec<String>,
+}
+
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SchemasCreateParams {
+    /// Your own id for this request, 1 to 128 characters.
+    pub request_id: String,
+    pub name: String,
+    #[schemars(length(min = 1))]
+    pub fields: Vec<SchemaFieldParams>,
+}
+
+/// Keep the strict camelCase wire format separate from legacy archive JSON.
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SchemaFieldParams {
+    pub name: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default, rename = "type")]
+    pub field_type: FieldType,
+    #[serde(default)]
+    pub repeatable: bool,
+    #[serde(default)]
+    pub required: bool,
+    #[serde(default)]
+    pub allowed_values: Vec<String>,
+    /// Only for groups; a group needs at least one child.
+    #[serde(default)]
+    pub children: Vec<SchemaFieldParams>,
+}
+
+impl From<SchemaFieldParams> for SchemaField {
+    fn from(field: SchemaFieldParams) -> Self {
+        Self {
+            name: field.name,
+            description: field.description,
+            field_type: field.field_type,
+            repeatable: field.repeatable,
+            required: field.required,
+            allowed_values: field.allowed_values,
+            children: field.children.into_iter().map(Self::from).collect(),
+        }
+    }
 }
 
 /// `collections_create` arguments.
@@ -1521,6 +1567,44 @@ impl AgentServer {
             None,
         );
         Ok(Json(report))
+    }
+
+    #[tool(
+        name = "extraction_schemas_create",
+        description = "Crea un esquema de extracción en Lotes con `name` y `fields` (cada campo requiere `name`). Si faltan los campos, preguntá al usuario qué campos extraer antes de llamar a esta herramienta. Nunca los inventes. Repetir el mismo pedido con el mismo `requestId` devuelve el mismo esquema (`created` false). Usá `schema:<id>` para procesar documentos. Necesita el permiso «Preparar procesamiento y editar el corpus».",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn extraction_schemas_create(
+        &self,
+        context: RequestContext<RoleServer>,
+        Parameters(args): Parameters<Strict<SchemasCreateParams>>,
+    ) -> Result<Json<CreatedSchema>, CallToolResult> {
+        let caller = self.guard_scope(
+            &context,
+            TOOL_SCHEMAS_CREATE,
+            Scope::LocalWrite,
+            REFUSE_LOCAL_WRITE,
+        )?;
+        let args = self.arguments(&caller, TOOL_SCHEMAS_CREATE, args)?;
+        let corpus = self.corpus.clone();
+        let client_id = caller.client_id.clone();
+        let created = Self::on_jobs(move || {
+            corpus.create_schema(
+                &client_id,
+                &args.request_id,
+                args.name,
+                args.fields.into_iter().map(SchemaField::from).collect(),
+            )
+        })
+        .await
+        .map_err(|error| self.jobs_failure(&caller, TOOL_SCHEMAS_CREATE, error))?;
+        self.audit_ok(&caller, TOOL_SCHEMAS_CREATE, vec![created.id.clone()], None);
+        Ok(Json(created))
     }
 
     #[tool(

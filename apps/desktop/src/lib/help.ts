@@ -301,6 +301,16 @@ export function describeHelpStep(step: HelpStep, locale: HelpStepLocale): string
             ? 'Created a collection'
             : 'Creó una colección'
       break
+    case 'extraction_schemas_create':
+      label =
+        name.length > 0
+          ? en
+            ? `Created the ${quote(name)} extraction schema`
+            : `Creó el esquema de Lotes ${quote(name)}`
+          : en
+            ? 'Created an extraction schema'
+            : 'Creó un esquema de Lotes'
+      break
     case 'collections_update':
       label =
         name.length > 0

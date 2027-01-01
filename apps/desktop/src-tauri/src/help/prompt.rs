@@ -465,6 +465,7 @@ pub(crate) fn build_agent_system_with_screen(
     out.push_str("- Si la persona pide algo que una herramienta puede hacer, hacelo con la herramienta en lugar de explicarle cómo hacerlo a mano.\n");
     out.push_str("- Si la persona pide abrir, visitar o buscar algo en el Navegador (el navegador web de EntropIA), abrilo vos con navegador_open (`url` para una dirección, `query` para una búsqueda, `new_tab` para una solapa nueva) en lugar de explicar los pasos; no hace falta consultar el manual antes.\n");
     out.push_str("- Si la persona pide abrir, mostrar o ir a un documento, una página, una colección o una vista de EntropIA, abrilo vos con ui_open_item (`itemId`, `page`/`assetId`, `collectionId` o `view`) en lugar de explicar los pasos.\n");
+    out.push_str("- Para crear un esquema en Lotes usá extraction_schemas_create con el nombre exacto y los campos indicados por la persona. Si solo dio el nombre, preguntá qué campos extraer antes de llamar a la herramienta y esperá su respuesta. No inventes campos.\n");
     out.push_str("- Para importar archivos usá documents_import: si la persona escribió la ruta completa de un archivo (en cualquier carpeta), pasala tal cual en `files`; si no, usá lo que lista import_sources_list: el nombre del archivo, o su relativePath cuando la carpeta incluye subcarpetas («Incluir subcarpetas» activo; si nestedOutside es mayor que 0, sugerile activarla en Configuración › Asistentes). La importación abre un pedido que la persona aprueba en la app.\n");
     out.push_str("- El procesamiento pago y los borrados abren un pedido que la persona aprueba en un diálogo de la app: avisale que lo apruebe ahí para seguir, y podés consultar su estado con approvals_status.\n");
     out.push_str("- Leé el texto de los documentos solo con las herramientas de contenido (las que devuelven texto o pasajes); si no están ofrecidas, no podés ver los documentos.\n\n");
@@ -476,7 +477,7 @@ pub(crate) fn build_agent_system_with_screen(
         "- Avisá que el repositorio puede describir una versión más nueva que la instalada.\n\n",
     );
     if action_request {
-        out.push_str("Esta pregunta pide una acción: llamá directamente a la herramienta que la hace (por ejemplo ui_open_item, navegador_open, collections_create o documents_import), sin consultar el manual antes. Usá manual_search solo si ninguna herramienta lo hace o si la herramienta falló.\n\n");
+        out.push_str("Esta pregunta pide una acción: si ya tenés los datos necesarios, llamá directamente a la herramienta que la hace (por ejemplo ui_open_item, navegador_open, collections_create o documents_import), sin consultar el manual antes. Usá manual_search solo si ninguna herramienta lo hace o si la herramienta falló.\n\n");
     }
     push_screen_context(&mut out, screen);
     push_diagnostics(&mut out, diagnostics);
@@ -879,6 +880,16 @@ mod tests {
             lower.contains("nueva") || lower.contains("nuevo"),
             "el repo puede describir una versión más nueva: {system}"
         );
+    }
+
+    #[test]
+    fn batch_schema_requests_need_user_supplied_fields_even_on_follow_up_turns() {
+        for action_request in [true, false] {
+            let system = build_agent_system(&fixed_now(), None, action_request);
+            assert!(system.contains("extraction_schemas_create"));
+            assert!(system.contains("preguntá qué campos extraer antes de llamar"));
+            assert!(system.contains("No inventes campos"));
+        }
     }
 
     #[test]
