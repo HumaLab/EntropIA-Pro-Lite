@@ -295,6 +295,9 @@ pub(crate) fn is_action_request(question: &str) -> bool {
     if words.is_empty() {
         return false;
     }
+    if words.starts_with(&["quiero", "que", "crees"]) {
+        return true;
+    }
     // «¿Podés crear…?», «¿podrías importar…?», «¿puedes renombrar…?»:
     // the modal plus an action infinitive acts. «Podés decirme cómo…»
     // asks for an explanation instead, so it stays local.
@@ -368,6 +371,14 @@ fn skip_politeness<'a>(words: &'a [&'a str]) -> &'a [&'a str] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn requesting_a_batch_schema_bypasses_the_faq_but_asking_how_does_not() {
+        assert!(is_action_request(
+            "quiero que crees un nuevo esquema en Lotes que se llame PortADa-Extract"
+        ));
+        assert!(!is_action_request("¿Cómo creo un esquema en Lotes?"));
+    }
 
     #[test]
     fn owner_sentence_is_an_action_not_a_question() {

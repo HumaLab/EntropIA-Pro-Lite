@@ -67,6 +67,7 @@ const CONTENT_TOOLS: &[&str] = &["documents_get_text", "search_passages", "resea
 /// before anything is forwarded.
 const LOCAL_WRITE_TOOLS: &[&str] = &[
     "collections_create",
+    "extraction_schemas_create",
     "collections_update",
     "items_update",
     "documents_index",
@@ -175,6 +176,25 @@ pub(crate) fn approval_summary(tool: &str, args: &serde_json::Value) -> String {
             "" => fallback(),
             name => format!("Crear la colección «{name}»"),
         },
+        "extraction_schemas_create" => {
+            let name = field("name");
+            let Some(fields) = args["fields"].as_array() else {
+                return fallback();
+            };
+            let names: Vec<_> = fields
+                .iter()
+                .filter_map(|field| field["name"].as_str())
+                .map(str::trim)
+                .filter(|name| !name.is_empty())
+                .collect();
+            if name.is_empty() || names.is_empty() || names.len() != fields.len() {
+                return fallback();
+            }
+            format!(
+                "Crear el esquema de Lotes «{name}» con los campos: {}",
+                names.join(", ")
+            )
+        }
         "collections_update" => match (field("name"), field("collectionId")) {
             ("", "") => fallback(),
             (name, "") => format!("Actualizar la colección «{name}»"),
@@ -725,6 +745,7 @@ mod tests {
         "approvals_status",
         "collections_list",
         "collections_create",
+        "extraction_schemas_create",
         "collections_update",
         "collections_delete",
         "import_sources_list",
@@ -914,6 +935,37 @@ mod tests {
             executor.content_titles(),
             vec!["Acta del cabildo".to_string()]
         );
+    }
+
+    #[tokio::test]
+    async fn extraction_schema_is_forwarded_only_after_inline_approval() {
+        let tool = "extraction_schemas_create";
+        let args = serde_json::json!({
+            "requestId": "r-1", "name": "PortADa-Extract",
+            "fields": [{"name": "Título"}, {"name": "Autor"}]
+        });
+        let (executor, bridge, approver) = harness(
+            false,
+            vec![ApprovalAnswer::Rejected, ApprovalAnswer::Approved],
+        );
+        assert!(executor.tools().iter().any(|spec| spec.name == tool));
+        assert!(matches!(
+            executor.call(tool, args.clone()).await,
+            ToolOutcome::Denied { .. }
+        ));
+        assert!(bridge.calls().is_empty());
+        let request = (
+            tool.to_string(),
+            args.clone(),
+            "Crear el esquema de Lotes «PortADa-Extract» con los campos: Título, Autor".to_string(),
+        );
+        assert_eq!(approver.requests(), vec![request.clone()]);
+        assert!(matches!(
+            executor.call(tool, args.clone()).await,
+            ToolOutcome::Ok { .. }
+        ));
+        assert_eq!(approver.requests(), vec![request.clone(), request]);
+        assert_eq!(bridge.calls(), vec![(tool.to_string(), args)]);
     }
 
     #[tokio::test]

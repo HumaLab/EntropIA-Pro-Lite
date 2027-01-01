@@ -32,7 +32,9 @@ pub(crate) fn schema_id_from_contract(contract: &str) -> Option<&str> {
     contract.strip_prefix(CONTRACT_PREFIX)
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "lowercase")]
 pub enum FieldType {
     /// Free text, the historical behaviour of every legacy field.
@@ -285,6 +287,19 @@ pub(crate) fn store_schema_versioned(
     schema: &ExtractionSchema,
     now: i64,
 ) -> Result<(), String> {
+    let tx = rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate)
+        .map_err(|e| format!("Failed to save schema {}: {e}", schema.id))?;
+    store_schema_in_transaction(&tx, schema, now)?;
+    tx.commit()
+        .map_err(|e| format!("Failed to save schema {}: {e}", schema.id))
+}
+
+/// MCP commits the replay record in the same transaction as the schema and version.
+pub(crate) fn store_schema_in_transaction(
+    conn: &rusqlite::Transaction<'_>,
+    schema: &ExtractionSchema,
+    now: i64,
+) -> Result<(), String> {
     validate(schema)?;
     let fields_json = serde_json::to_string(&schema.fields).map_err(|e| e.to_string())?;
     let clarifications = nonblank(&schema.clarifications);
@@ -293,66 +308,53 @@ pub(crate) fn store_schema_versioned(
         return Err("invalid_schema: invalid output_example_json".into());
     }
     let new_hash = guided_hash(&schema.fields, &schema.model, clarifications, example);
-    conn.execute_batch("BEGIN IMMEDIATE")
-        .map_err(|e| format!("Failed to save schema {}: {e}", schema.id))?;
-    let stored = (|| -> Result<(), String> {
+    conn.execute(
+        "INSERT INTO extraction_schemas
+           (id, name, fields_json, model, created_at, updated_at, clarifications, output_example_json)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6, ?7)
+         ON CONFLICT(id) DO UPDATE SET name = excluded.name, fields_json = excluded.fields_json,
+           model = excluded.model, updated_at = excluded.updated_at,
+           clarifications = excluded.clarifications, output_example_json = excluded.output_example_json",
+        params![schema.id, schema.name, fields_json, schema.model, now, clarifications, example],
+    )
+    .map_err(|e| format!("Failed to save schema {}: {e}", schema.id))?;
+    let latest = latest_schema_version(conn, &schema.id)?;
+    let changed = match &latest {
+        None => true,
+        Some(version) => match serde_json::from_str::<Vec<SchemaField>>(&version.fields_json) {
+            Ok(old_fields) => {
+                guided_hash(
+                    &old_fields,
+                    &version.model,
+                    version.clarifications.as_deref(),
+                    version.output_example_json.as_deref(),
+                ) != new_hash
+            }
+            Err(_) => true,
+        },
+    };
+    if changed {
+        let next_no = latest.map(|version| version.version_no + 1).unwrap_or(1);
         conn.execute(
-            "INSERT INTO extraction_schemas
-               (id, name, fields_json, model, created_at, updated_at, clarifications, output_example_json)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6, ?7)
-             ON CONFLICT(id) DO UPDATE SET name = excluded.name, fields_json = excluded.fields_json,
-               model = excluded.model, updated_at = excluded.updated_at,
-               clarifications = excluded.clarifications, output_example_json = excluded.output_example_json",
-            params![schema.id, schema.name, fields_json, schema.model, now, clarifications, example],
+            "INSERT INTO extraction_schema_versions
+               (id, schema_id, version_no, fields_json, model, protocol_hash, created_at,
+                clarifications, output_example_json)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            params![
+                uuid::Uuid::new_v4().to_string(),
+                schema.id,
+                next_no,
+                fields_json,
+                schema.model,
+                new_hash,
+                now,
+                clarifications,
+                example
+            ],
         )
-        .map_err(|e| format!("Failed to save schema {}: {e}", schema.id))?;
-        let latest = latest_schema_version(conn, &schema.id)?;
-        let changed = match &latest {
-            None => true,
-            Some(version) => match serde_json::from_str::<Vec<SchemaField>>(&version.fields_json) {
-                Ok(old_fields) => {
-                    guided_hash(
-                        &old_fields,
-                        &version.model,
-                        version.clarifications.as_deref(),
-                        version.output_example_json.as_deref(),
-                    ) != new_hash
-                }
-                Err(_) => true,
-            },
-        };
-        if changed {
-            let next_no = latest.map(|version| version.version_no + 1).unwrap_or(1);
-            conn.execute(
-                "INSERT INTO extraction_schema_versions
-                   (id, schema_id, version_no, fields_json, model, protocol_hash, created_at,
-                    clarifications, output_example_json)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
-                params![
-                    uuid::Uuid::new_v4().to_string(),
-                    schema.id,
-                    next_no,
-                    fields_json,
-                    schema.model,
-                    new_hash,
-                    now,
-                    clarifications,
-                    example
-                ],
-            )
-            .map_err(|e| format!("Failed to version schema {}: {e}", schema.id))?;
-        }
-        Ok(())
-    })();
-    match stored {
-        Ok(()) => conn
-            .execute_batch("COMMIT")
-            .map_err(|e| format!("Failed to save schema {}: {e}", schema.id)),
-        Err(error) => {
-            let _ = conn.execute_batch("ROLLBACK");
-            Err(error)
-        }
+        .map_err(|e| format!("Failed to version schema {}: {e}", schema.id))?;
     }
+    Ok(())
 }
 
 /// What one schema run sends and records: the resolved provider and model,
@@ -1095,13 +1097,7 @@ fn trim_fields(fields: &mut [SchemaField]) {
     }
 }
 
-/// Creates the schema when `id` is empty, otherwise replaces its name and
-/// fields. Records already extracted keep the fields they were made with.
-#[tauri::command]
-pub async fn extraction_schema_save(
-    mut schema: ExtractionSchema,
-    db: State<'_, AppDbState>,
-) -> Result<ExtractionSchema, String> {
+pub(crate) fn prepare_schema(schema: &mut ExtractionSchema) {
     trim_fields(&mut schema.fields);
     schema.name = schema.name.trim().to_string();
     schema.model = schema.model.trim().to_string();
@@ -1110,6 +1106,16 @@ pub async fn extraction_schema_save(
     if schema.id.is_empty() {
         schema.id = uuid::Uuid::new_v4().to_string();
     }
+}
+
+/// Creates the schema when `id` is empty, otherwise replaces its name and
+/// fields. Records already extracted keep the fields they were made with.
+#[tauri::command]
+pub async fn extraction_schema_save(
+    mut schema: ExtractionSchema,
+    db: State<'_, AppDbState>,
+) -> Result<ExtractionSchema, String> {
+    prepare_schema(&mut schema);
     let conn = open(&db)?;
     store_schema_versioned(&conn, &schema, super::repository::now_ms())?;
     Ok(schema)
