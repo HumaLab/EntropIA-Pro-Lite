@@ -669,6 +669,14 @@ async function findAssetPage(current: number, total: number) {
   return totalEl
 }
 
+it('centers the asset pager in its pane above the floating help button', () => {
+  const source = readFileSync(resolve(import.meta.dirname, 'ItemView.svelte'), 'utf-8')
+  expect(source).toMatch(/\.asset-pagination\s*\{[^}]*justify-content: center;/s)
+  expect(source).toMatch(
+    /:has\(\.help-bubble:not\(\.help-bubble--docked\)\)\)\s+\.asset-pagination\s*\{[^}]*padding-bottom:/s
+  )
+})
+
 describe('ItemView multi-asset navigation', () => {
   const multiPageAssets = [
     {

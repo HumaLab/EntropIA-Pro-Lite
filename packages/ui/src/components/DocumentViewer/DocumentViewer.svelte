@@ -2279,6 +2279,13 @@
     flex: 0 0 auto;
   }
 
+  /* Like the image stage, absorb only spare space. At high zoom the
+     margins collapse to zero so the top and left edges stay reachable. */
+  .document-viewer__canvas-container:not(.document-viewer__canvas-container--centered)
+    .document-viewer__pdf-stage {
+    margin: auto;
+  }
+
   .document-viewer__pdf-edit-overlay {
     z-index: 2;
   }

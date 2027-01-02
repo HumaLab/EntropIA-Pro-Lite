@@ -1939,7 +1939,10 @@ describe('DocumentViewer', () => {
       getContext.mockRestore()
     })
 
-    it('keeps the whole-page fit and left alignment without pdfFit', () => {
+    it('centers a fitted PDF without changing the width-fit reader or clipping zoom overflow', () => {
+      expect(documentViewerSource).toMatch(
+        /\.document-viewer__canvas-container:not\(\.document-viewer__canvas-container--centered\)\s+\.document-viewer__pdf-stage\s*\{[^}]*margin: auto;/s
+      )
       render(DocumentViewer, {
         props: { path: '/p.pdf', type: 'pdf', assetUrl: 'asset://localhost/p.pdf' },
       })

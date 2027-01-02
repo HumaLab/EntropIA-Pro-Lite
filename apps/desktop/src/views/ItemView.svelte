@@ -1,6 +1,7 @@
 <script lang="ts">
   import { fromAction } from 'svelte/attachments'
   import { getStore } from '$lib/db'
+  import { HELP_BUBBLE_ANCHOR_GAP_PX, HELP_BUBBLE_SIZE_PX } from '$lib/help-bubble'
   import { openingAssetIndex, visibleAssets } from '$lib/asset-visibility'
   import { deleteAssetFile, duplicateAssetFile, getAssetUrl } from '$lib/file-import'
   import {
@@ -4795,7 +4796,10 @@
         </ItemAssetPanel>
 
         {#if assets.length > 1 && !occurrenceSession}
-          <div class="asset-pagination">
+          <div
+            class="asset-pagination"
+            style:--help-clearance={`${HELP_BUBBLE_SIZE_PX + HELP_BUBBLE_ANCHOR_GAP_PX}px`}
+          >
             <IconButton
               size="sm"
               variant="secondary"
@@ -5465,11 +5469,13 @@
   .asset-pagination {
     display: flex;
     align-items: center;
-    /* At the start: the Help bubble rests at the bottom centre of the window,
-       and centred buttons ended up under it. */
-    justify-content: flex-start;
+    justify-content: center;
     gap: var(--space-2);
     padding: var(--space-2) 0;
+  }
+  /* Keep the controls above Help's default position, not off to one side. */
+  :global(body:has(.help-bubble:not(.help-bubble--docked))) .asset-pagination {
+    padding-bottom: var(--help-clearance);
   }
   .status {
     color: var(--color-text-secondary);
