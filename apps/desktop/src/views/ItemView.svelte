@@ -219,6 +219,7 @@
     downloadDocOrientationModel,
     listenDocOrientationDownloadProgress,
     needsOrientationDownload,
+    type PreprocessResult,
     preprocessImage,
     summarizePreprocess,
     downloadUvdocModel,
@@ -482,6 +483,8 @@
   let redoStack = $derived.by(() => editHistories[selectedAssetId ?? '']?.redo ?? [])
   let editInProgress = $state(false)
   // "Preprocesar": the status check, the model download and the run, as one busy span.
+  type PageProcessing = 'preprocess' | 'unwarp'
+  let pendingPdfProcessing = $state<PageProcessing | null>(null)
   let preprocessBusy = $state(false)
   let preprocessConsent = $state<{ assetId: string; bytes: number } | null>(null)
   let preprocessDownloadPct = $state<number | null>(null)
@@ -764,6 +767,8 @@
       collapseToolbar: translate('item.toolbar.collapse'),
       collapseToolbarTitle: translate('item.toolbar.collapseTitle'),
       toolbarAriaLabel: translate('item.toolbar.imageTools'),
+      toolbarHorizontal: translate('item.toolbar.toolbarHorizontal'),
+      toolbarVertical: translate('item.toolbar.toolbarVertical'),
       undo: translate('item.toolbar.undo'),
       undoTitle: translate('item.toolbar.undoTitle'),
       redo: translate('item.toolbar.redo'),
@@ -1957,13 +1962,17 @@
     const asset = selectedAsset
     const previous = currentViewerHistoryEntry()
     if (!asset || !previous) return false
+    const stillCurrent = () =>
+      selectedAssetId === asset.id &&
+      selectedAsset?.path === previous.path &&
+      viewerPage === previous.page
     editInProgress = true
     editError = null
     try {
       if (!(await flushPendingAnnotationSave())) return false
-      if (selectedAssetId !== asset.id || viewerPage !== previous.page) return false
+      if (!stillCurrent()) return false
       const next = await operation(asset, previous)
-      if (!next) return false
+      if (!next || !stillCurrent()) return false
       if (!(await commitViewerState(asset, previous, next, previous.page))) return false
       recordViewerEdit(asset.id, previous)
       void recordAssetProcess({
@@ -1988,6 +1997,7 @@
       return true
     } catch (e) {
       console.error('[ItemView] Document edit failed:', e)
+      if (!stillCurrent()) return false
       editError = t('item.editFailed', { message: e instanceof Error ? e.message : String(e) })
       return false
     } finally {
@@ -2000,6 +2010,11 @@
     void selectedAssetId
     editError = null
     pendingOcrRerun = null
+  })
+
+  $effect(() => {
+    void processingTarget
+    pendingPdfProcessing = null
     preprocessConsent = null
     preprocessMessage = null
     unwarpConsent = null
@@ -2023,20 +2038,22 @@
     region = null,
     rotationDegrees,
   }: {
-    operation: 'crop' | 'erase' | 'rotate'
+    operation: 'crop' | 'erase' | 'rotate' | PageProcessing
     region?: { x: number; y: number; width: number; height: number } | null
     rotationDegrees: number
   }) {
-    if (selectedAsset?.type !== 'pdf') return
-    await runEditOperation(
+    const asset = selectedAsset
+    if (asset?.type !== 'pdf') return
+    const params: Record<string, unknown> = { region, rotationDegrees }
+    const outcome: { summary?: string; unchanged?: boolean } = {}
+    const committed = await runEditOperation(
       async (asset, previous) => {
         const existingCrop = previous.annotations.find((annotation) => annotation.kind === 'crop')
-        const result = await invoke<PdfCropResult>('edit_pdf', {
+        const input = {
           path: previous.path,
           page: previous.page,
           operation,
           rotationDegrees,
-          region,
           existingCrop: existingCrop
             ? {
                 x: existingCrop.x,
@@ -2048,20 +2065,39 @@
           existingErasures: previous.annotations
             .filter((annotation) => annotation.kind === 'erase')
             .map(({ x, y, width, height }) => ({ x, y, width, height })),
-        })
+        }
+        let path: string
+        let appliedRotation = rotationDegrees
+        if (operation === 'preprocess' || operation === 'unwarp') {
+          const result = await invoke<PreprocessResult & { size: number }>(
+            'process_pdf_page',
+            input
+          )
+          params.report = result
+          if (operation === 'preprocess')
+            outcome.summary = summarizePreprocess(result, { translate, formatNumber })
+          if (result.path === null) {
+            outcome.unchanged = true
+            return null
+          }
+          path = result.path
+          appliedRotation += result.rotationDegrees
+        } else {
+          path = (await invoke<PdfCropResult>('edit_pdf', { ...input, region })).path
+        }
         let nextAnnotations = previous.annotations.filter(
           (annotation) => annotation.kind === 'rectangle' || annotation.kind === 'underline'
         )
         if (existingCrop) nextAnnotations = cropAnnotations(nextAnnotations, existingCrop)
         nextAnnotations = rotateAnnotationsByQuarterTurns(
           nextAnnotations,
-          Math.round(rotationDegrees / 90)
+          Math.round(appliedRotation / 90)
         )
         if (operation === 'crop' && region)
           nextAnnotations = cropAnnotations(nextAnnotations, region)
         return createImageEditUndoEntry({
           ...previous,
-          path: result.path,
+          path,
           annotations: normalizeAnnotationsForAsset({
             annotations: nextAnnotations,
             assetId: asset.id,
@@ -2071,9 +2107,20 @@
           }),
         })
       },
-      { process: `pdf_${operation}`, params: { region, rotationDegrees } },
+      { process: `pdf_${operation}`, params },
       operation === 'crop'
     )
+    if (selectedAssetId !== asset.id || !processingTarget) return
+    if (outcome.summary && (committed || outcome.unchanged)) {
+      preprocessMessage = { assetId: asset.id, text: outcome.summary }
+    } else if (committed && operation === 'unwarp') {
+      unwarpMessage = { assetId: asset.id, text: translate('item.unwarp.complete') }
+    }
+  }
+
+  function pdfRotation() {
+    const rotation = annotations.find((annotation) => annotation.kind === 'rotation')
+    return Math.round(rotation?.x ?? 0) * 90 + (rotation?.y ?? 0)
   }
 
   async function handleEditSelect(region: { x: number; y: number; width: number; height: number }) {
@@ -2081,12 +2128,7 @@
     const tool = editTool
     if (tool !== 'crop' && tool !== 'erase') return
     if (selectedAsset.type === 'pdf') {
-      const rotation = annotations.find((annotation) => annotation.kind === 'rotation')
-      await performPdfEdit({
-        operation: tool,
-        region,
-        rotationDegrees: Math.round(rotation?.x ?? 0) * 90 + (rotation?.y ?? 0),
-      })
+      await performPdfEdit({ operation: tool, region, rotationDegrees: pdfRotation() })
     } else {
       if (imageNaturalW === 0 || imageNaturalH === 0) return
       await runEditOperation(
@@ -2190,6 +2232,28 @@
     )
   }
 
+  // Bind confirmations and model downloads to this version, not the next selection.
+  const processingTarget = $derived(
+    selectedAsset?.type === 'image' ||
+      (selectedAsset?.type === 'pdf' && viewerPage === 1 && viewerTotalPages === 1)
+      ? { assetId: selectedAsset.id, path: selectedAsset.path, page: viewerPage }
+      : null
+  )
+
+  function requestProcessing(operation: PageProcessing) {
+    if (selectedAsset?.type === 'pdf') {
+      pendingPdfProcessing = operation
+      return
+    }
+    startProcessing(operation)
+  }
+
+  function startProcessing(operation: PageProcessing | null) {
+    pendingPdfProcessing = null
+    if (operation === 'preprocess') void handlePreprocess()
+    if (operation === 'unwarp') void handleUnwarp()
+  }
+
   /**
    * "Preprocesar": automatic orientation plus deskew, saved as a new version
    * like any other image edit. `consent`: the person answered the dialog for
@@ -2197,7 +2261,8 @@
    */
   async function handlePreprocess(consent: 'download' | 'decline' | null = null) {
     const asset = selectedAsset
-    if (!asset || asset.type !== 'image' || preprocessBusy || unwarpBusy) return
+    const target = processingTarget
+    if (!asset || !target || preprocessBusy || unwarpBusy) return
     if (annotationsLoading || editInProgress || undoInProgress || duplicateAssetInProgress) return
     preprocessBusy = true
     preprocessMessage = null
@@ -2205,21 +2270,30 @@
     try {
       if (consent === null) {
         const status = await docOrientationModelStatus()
+        if (target !== processingTarget) return
         if (needsOrientationDownload(status)) {
           preprocessConsent = { assetId: asset.id, bytes: status.bytes }
           return
         }
       } else if (consent === 'download') {
         preprocessDownloadPct = 0
-        const unlisten = await listenDocOrientationDownloadProgress((progress) => {
-          preprocessDownloadPct = Math.round(progress.pct)
-        })
+        let unlisten: (() => void) | undefined
         try {
+          unlisten = await listenDocOrientationDownloadProgress((progress) => {
+            preprocessDownloadPct = Math.round(progress.pct)
+          })
+          if (target !== processingTarget) return
           await downloadDocOrientationModel()
         } finally {
-          unlisten()
+          unlisten?.()
           preprocessDownloadPct = null
         }
+      }
+
+      if (target !== processingTarget) return
+      if (asset.type === 'pdf') {
+        await performPdfEdit({ operation: 'preprocess', rotationDegrees: pdfRotation() })
+        return
       }
 
       // What the command reports is also what the history keeps as parameters.
@@ -2253,6 +2327,7 @@
       }
     } catch (e) {
       console.error('[ItemView] Preprocess failed:', e)
+      if (target !== processingTarget) return
       editError = t('item.editFailed', { message: e instanceof Error ? e.message : String(e) })
     } finally {
       preprocessBusy = false
@@ -2306,9 +2381,10 @@
 
   async function handleUnwarp(consentedAssetId?: string) {
     const asset = selectedAsset
+    const target = processingTarget
     if (
       !asset ||
-      asset.type !== 'image' ||
+      !target ||
       unwarpBusy ||
       preprocessBusy ||
       annotationsLoading ||
@@ -2327,7 +2403,7 @@
     try {
       if (consentedAssetId === undefined) {
         const status = await uvdocModelStatus()
-        if (selectedAssetId !== asset.id) return
+        if (target !== processingTarget) return
         if (!status.installed) {
           unwarpConsent = { assetId: asset.id, bytes: status.bytes }
           return
@@ -2342,6 +2418,7 @@
               unwarpDownloadPct = Math.round(progress.pct)
             }
           })
+          if (target !== processingTarget) return
           await downloadUvdocModel()
         } finally {
           try {
@@ -2352,7 +2429,11 @@
         }
       }
 
-      if (selectedAssetId !== asset.id) return
+      if (target !== processingTarget) return
+      if (asset.type === 'pdf') {
+        await performPdfEdit({ operation: 'unwarp', rotationDegrees: pdfRotation() })
+        return
+      }
       const reported: Record<string, unknown> = {}
       const committed = await runEditOperation(
         async (_asset, previous) => {
@@ -2367,6 +2448,7 @@
       }
     } catch (e) {
       console.error('[ItemView] Unwarp failed:', e)
+      if (target !== processingTarget) return
       editError = t('item.editFailed', { message: e instanceof Error ? e.message : String(e) })
     } finally {
       unwarpBusy = false
@@ -4657,14 +4739,16 @@
           onRotateLeft={handleRotateLeft}
           onRotateRight={handleRotateRight}
           onFineRotateCommit={handleFineRotateCommit}
-          onPreprocess={selectedAsset?.type === 'image' ? () => handlePreprocess() : undefined}
-          preprocessDisabled={preprocessBusy ||
+          onPreprocess={processingTarget ? () => requestProcessing('preprocess') : undefined}
+          preprocessDisabled={annotationsLoading ||
+            preprocessBusy ||
             unwarpBusy ||
             editInProgress ||
             undoInProgress ||
             duplicateAssetInProgress}
-          onUnwarp={selectedAsset?.type === 'image' ? () => handleUnwarp() : undefined}
-          unwarping={unwarpBusy ||
+          onUnwarp={processingTarget ? () => requestProcessing('unwarp') : undefined}
+          unwarping={annotationsLoading ||
+            unwarpBusy ||
             preprocessBusy ||
             editInProgress ||
             undoInProgress ||
@@ -5149,6 +5233,19 @@
       {documentViewerLabels}
       loadFullText={loadSimilarAssetFullText}
       onclose={closeSimilarAssetPreview}
+    />
+  {/if}
+
+  {#if pendingPdfProcessing}
+    <ConfirmDialog
+      title={translate(
+        pendingPdfProcessing === 'preprocess' ? 'item.toolbar.preprocess' : 'item.toolbar.unwarp'
+      )}
+      message={translate('item.pdfProcessing.warning')}
+      cancelLabel={translate('collections.cancel')}
+      confirmLabel={translate('item.pdfProcessing.confirm')}
+      oncancel={() => (pendingPdfProcessing = null)}
+      onconfirm={() => startProcessing(pendingPdfProcessing)}
     />
   {/if}
 

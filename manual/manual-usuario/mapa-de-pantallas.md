@@ -2374,6 +2374,7 @@
 
 ### process
 
+- «Aplanado de página PDF»
 - «Borrado de región»
 - «Borrado en página PDF»
 - «Cambio de versión de la imagen»
@@ -2388,6 +2389,7 @@
 - «OCR»
 - «OCR de caja corregida»
 - «Preprocesado de imagen»
+- «Preprocesado de página PDF»
 - «Recorte de imagen»
 - «Recorte de página PDF»
 - «Rehacer edición»
@@ -2460,6 +2462,8 @@
 - «Herramienta de subrayado»
 - «Herramientas de edición de documentos»
 - «Mover imagen (mano)»
+- «Mover la barra a la parte superior»
+- «Mover la barra al lateral»
 - «Peligro»
 - «Preprocesar»
 - «Recortar a la selección»
@@ -2481,7 +2485,7 @@
 - «Para aplanar esta imagen con UVDoc, EntropIA necesita descargar el modelo ({size}, unos 30 MB), con licencia MIT.»
 - «Página aplanada con UVDoc»
 
-### Varios (1/7)
+### Varios (1/8)
 
 - « para esta página» `item.noTriplesPageSuffix`
 - «Actual» `item.imageVersionCurrent`
@@ -2530,12 +2534,13 @@
 - «Corrección OCR» `item.ocrCorrectTitle, item.pdfCorrectTitle`
 - «Corrección, resumen y triples requieren OpenRouter. Configuralo en Configuración.» `item.llmUnavailableHint`
 
-### Varios (2/7)
+### Varios (2/8)
 
 - «Corregir caja» `item.layoutBoxEditTitle`
 - «Correr OCRH igual» `item.ocrhCpuContinue`
 - «Corresponde al layout» `item.imageVersionMatchesLayout`
 - «Corresponde al texto» `item.imageVersionMatchesText`
+- «Crear versión» `item.pdfProcessing.confirm`
 - «Descargar» `item.downloadExtractedText`
 - «Descargar texto extraído» `item.downloadExtractedTextAria`
 - «Descartar la nueva entidad» `item.newEntityCancelAria`
@@ -2559,6 +2564,7 @@
 - «Eliminar tripleta» `item.tripleDeleteTitle`
 - «Eliminar tripleta {subject}» `item.tripleDeleteAria`
 - «Empezando a leer todas las páginas con {engine}…» `item.ocrAllPagesStarting`
+- «En la nueva versión del PDF, la página actual se convertirá en una imagen y el texto nativo dejará de ser seleccionable. El original se conserva y podés deshacer el cambio. El texto OCR y las anotaciones se conservan, pero podrían quedar desalineados.» `item.pdfProcessing.warning`
 - «Entidad {value}» `item.entityAria`
 - «Entidades» `item.entities`
 - «Entrada (SHA-256)» `item.processHistoryInput`
@@ -2570,11 +2576,11 @@
 - «Esta imagen tiene anotaciones. Pueden no coincidir con la versión que elegiste. ¿Continuar?» `item.imageVersionAnnotationsWarning`
 - «Esta página todavía no tiene layout persistido.» `item.layoutMissing`
 - «Este audio no tiene versiones anteriores.» `item.transcriptVersionsEmpty`
+
+### Varios (3/8)
+
 - «Este audio ya tiene una transcripción. Si lo volvés a transcribir, se reemplaza; la actual, con sus nombres de hablante, queda en «Versiones anteriores» y la podés restaurar. ¿Continuar?» `item.retranscribeExistingWarning`
 - «Este equipo no tiene una GPU que alcance para el corrector local (NVIDIA, o AMD, Intel o Apple con 6 GB). Configurá OpenRouter para corregir con un modelo remoto.» `item.ocrCorrectUnavailableHardware`
-
-### Varios (3/7)
-
 - «Este equipo no tiene una GPU que pueda correr GLM-OCR (NVIDIA, o AMD, Intel o Apple con 4 GB): OCRH local corre en el procesador y tarda unos 15 minutos por página. OCRL tarda segundos.» `item.ocrhCpuWarning`
 - «Este layout corresponde a otra versión de la imagen ({width}×{height}); la actual mide {currentWidth}×{currentHeight}.» `item.layoutOtherVersionSized`
 - «Este layout corresponde a otra versión de la imagen.» `item.layoutOtherVersion`
@@ -2612,13 +2618,13 @@
 - «Iniciando extracción…» `item.extractionStarting`
 - «Iniciando transcripción…» `item.transcriptionStarting`
 - «Inspector» `item.layoutInspector`
+
+### Varios (4/8)
+
 - «JSON copiado.» `item.layoutCopiedJson`
 - «La corrección agregó mucho texto ({ratio} veces las palabras del OCR). Revisala; si no corresponde, usá «{restore}».» `item.ocrCorrectionGrown`
 - «La corrección agregó texto que no está en el OCR y no vio la imagen; se conservó el original.» `item.ocrCorrectionRejected.grew`
 - «La corrección borró buena parte del texto; se conservó el original.» `item.ocrCorrectionRejected.deleted`
-
-### Varios (4/7)
-
 - «La corrección devolvió el texto repetido; se conservó el original.» `item.ocrCorrectionRejected.repeated`
 - «La corrección se quedó repitiendo el mismo párrafo; se conservó el original.» `item.ocrCorrectionRejected.loop`
 - «La similitud semántica requiere OpenRouter configurado en Configuración.» `item.searchReadiness.openRouterNeeded`
@@ -2651,6 +2657,9 @@
 - «No hay resultados para esa búsqueda.» `item.ftsNoResults`
 - «No se detectó texto en esta página (página en blanco o sin texto legible).» `item.ocrNoText`
 - «Nota vacía» `item.noteEmptyPreview`
+
+### Varios (5/8)
+
 - «Notas» `item.notes, item.notesTab`
 - «Nueva caja a continuación» `item.layoutBoxEditInsert`
 - «Nueva caja antes de esta» `item.layoutBoxEditInsertBefore`
@@ -2660,9 +2669,6 @@
 - «OCR de alta precisión» `item.ocrHighTitle`
 - «OCRC» `item.ocrCorrectAction, item.pdfCorrectAction`
 - «OCRH» `item.ocrHighAction`
-
-### Varios (5/7)
-
 - «OCRH local sin GPU» `item.ocrhCpuTitle`
 - «OCRL» `item.ocrFastAction`
 - «OCRR» `item.summaryAction, item.summaryPdfAction`
@@ -2704,6 +2710,9 @@
 - «Reconociendo…» `item.layoutBoxEditApplying`
 - «Reemplaza el texto del OCR por el texto nativo del PDF» `item.ocrRestoreNativeTitle`
 - «Reemplazada el {date} · {model} · {count} caracteres» `item.transcriptVersionMeta`
+
+### Varios (6/8)
+
 - «Región a borrar» `item.viewerEraseRegion`
 - «Región de layout {label}» `item.viewerLayoutRegion`
 - «Región de recorte» `item.viewerCropRegion`
@@ -2713,9 +2722,6 @@
 - «Restaurar» `item.transcriptVersionRestore`
 - «Restaurar OCR original» `item.restoreOriginalOcr`
 - «Restaurar texto nativo» `item.ocrRestoreNative`
-
-### Varios (6/7)
-
 - «Restaurar versión original del OCR» `item.restoreOriginalOcrAria`
 - «Resumen» `item.summary, item.summaryAudioAction`
 - «Retroceder 5 segundos» `item.audioSkipBack`
@@ -2749,13 +2755,13 @@
 - «Todas las páginas» `item.ocrAllPages`
 - «Todas las páginas ya tienen texto o están en cola.» `item.ocrAllPagesNothing`
 - «Todavía no hay entidades extraídas.» `item.entitiesEmpty`
+
+### Varios (7/8)
+
 - «Todavía no hay notas.» `item.noNotes`
 - «Todavía no hay procesos registrados para este documento. Los documentos importados antes de la versión con historial no tienen sus procesos anteriores.» `item.processHistoryEmpty`
 - «Todavía no hay páginas similares. Generá embeddings para esta página y compararla contra el resto.» `item.similarAssetsEmpty`
 - «Todavía no hay texto extraído para este documento.» `item.noExtractedText`
-
-### Varios (7/7)
-
 - «Todavía no hay tripletas extraídas{suffix}.» `item.noTriples`
 - «Transcribiendo…» `item.transcribing`
 - «Transcribiendo… {progress}%» `item.transcriptionRunning`
@@ -2796,6 +2802,9 @@
 - «subiendo audio» `item.transcriptionStage.uploading`
 - «{count} bloques» `item.layoutBlocksCount`
 - «{count} caracteres» `item.characters`
+
+### Varios (8/8)
+
 - «{count} regiones» `item.layoutRegionsCount`
 - «{count}s» `item.audioDurationSeconds`
 - «· Página {page}» `item.pageInline`
