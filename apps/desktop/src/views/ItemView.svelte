@@ -5475,7 +5475,7 @@
   }
   /* Keep the controls above Help's default position, not off to one side. */
   :global(body:has(.help-bubble:not(.help-bubble--docked))) .asset-pagination {
-    padding-bottom: var(--help-clearance);
+    padding-bottom: var(--help-clearance, var(--space-2));
   }
   .status {
     color: var(--color-text-secondary);
