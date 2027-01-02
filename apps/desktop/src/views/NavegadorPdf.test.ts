@@ -75,7 +75,7 @@ const detailOf = (id: string, captures: CaptureDetail[]): SourceDetail => ({
 })
 
 const browser = (url: string | null): BrowserState => ({
-  tabs: url ? [{ id: 1, url, title: 'A page', blocked: null }] : [],
+  tabs: url ? [{ id: 1, url, title: 'A page', blocked: null, private: false }] : [],
   active: url ? 1 : null,
   revision: 0,
 })
@@ -230,6 +230,11 @@ describe('viewing a saved PDF', () => {
   })
 
   it('hides the native browser while the PDF is open and shows it again after', async () => {
+    const answer = respond
+    respond = (command, args) =>
+      command === 'navegador_state' && navegadorSession.isOpen()
+        ? browser('https://example.com/')
+        : answer(command, args)
     await openBrowserThenDetail('Title of beta')
     vi.mocked(invoke).mockClear()
 

@@ -447,7 +447,15 @@ The **Browser** opens web pages inside EntropIA and saves what you find as **web
 
 Web sources do not belong to any collection. **Copy to collection** creates a new, independent document, and **Copy to Zotero** creates the item in the library you choose; in both cases the original source does not change, and deleting it does not delete the copies. If Zotero is not open, the copy is queued and sent by itself when Zotero responds. If the page was already in that library it is not duplicated: it is linked, and with a [Zotero key](#capitulo-16-configuracion-y-herramientas-generales) with write access the missing fields are filled in, without overwriting any that already have data.
 
-The Browser keeps no cookies or sessions: a sign-in lasts while the application is open. Some addresses and downloads are blocked for security; the reason is shown below the address bar. The Browser is available on Windows, macOS and Linux; if the page does not display on your system, the notice **The page could not be opened** gives the reason.
+In **normal mode**, the Browser uses its own profile. If a site offers **Remember me**, persistent cookies can keep you signed in across app restarts. The site controls when the session expires. This does not save or autofill your password.
+
+To browse without keeping your session, choose **Open private tab** and close it when you finish. Switching tabs does not close it. Downloads and saved sources remain available in both modes.
+
+On macOS versions before 14, only private browsing is available.
+
+Choose **Settings → Maintenance → Browser → Clear browsing data** and confirm to clear the data on the next app restart. You will need to sign in to sites again. Your collections, saved sources and downloads are not deleted.
+
+Some addresses and downloads are blocked for security; the reason is shown below the address bar. The Browser is available on Windows, macOS and Linux; if the page does not display on your system, the notice **The page could not be opened** gives the reason.
 
 ---
 

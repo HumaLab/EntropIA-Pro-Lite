@@ -445,7 +445,15 @@ Le **Navigateur** ouvre des pages web dans EntropIA et enregistre ce que vous tr
 
 Les sources web n’appartiennent à aucune collection. **Copier dans une collection** crée un nouveau document indépendant, et **Copier vers Zotero** crée l’élément dans la bibliothèque de votre choix ; dans les deux cas, la source d’origine ne change pas, et la supprimer ne supprime pas les copies. Si Zotero n’est pas ouvert, la copie reste en file d’attente et part toute seule quand il répond. Si la page figurait déjà dans cette bibliothèque, elle n’est pas dupliquée : elle est liée et, avec une [clé Zotero](#capitulo-16-configuracion-y-herramientas-generales) disposant du droit d’écriture, les champs manquants sont complétés, sans écraser aucun champ qui contient déjà des données.
 
-Le Navigateur ne conserve ni cookies ni sessions : une connexion dure tant que l’application est ouverte. Certaines adresses et certains téléchargements sont bloqués pour des raisons de sécurité ; le motif s’affiche sous la barre d’adresse. Le Navigateur est disponible sur Windows, macOS et Linux ; si la page ne s’affiche pas sur votre système, l’avis **Impossible d’ouvrir la page** en indique le motif.
+En **mode normal**, le Navigateur utilise son propre profil. Si un site propose **Se souvenir de moi**, les cookies persistants peuvent maintenir votre connexion après le redémarrage d’EntropIA. Le site fixe la durée de la session. Cette option n’enregistre pas votre mot de passe et ne le saisit pas à votre place.
+
+Pour naviguer sans conserver votre session, choisissez **Ouvrir un onglet privé** et fermez cet onglet lorsque vous avez terminé. Changer d’onglet ne le ferme pas. Les téléchargements et les sources enregistrées restent disponibles dans les deux modes.
+
+Sur les versions de macOS antérieures à 14, seule la navigation privée est disponible.
+
+Choisissez **Paramètres → Maintenance → Navigateur → Effacer les données de navigation** et confirmez pour effacer les données au prochain redémarrage d’EntropIA. Vous devrez vous reconnecter aux sites. Vos collections, sources enregistrées et téléchargements ne seront pas supprimés.
+
+Certaines adresses et certains téléchargements sont bloqués pour des raisons de sécurité ; le motif s’affiche sous la barre d’adresse. Le Navigateur est disponible sur Windows, macOS et Linux ; si la page ne s’affiche pas sur votre système, l’avis **Impossible d’ouvrir la page** en indique le motif.
 
 ---
 

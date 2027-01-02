@@ -80,6 +80,7 @@ pub fn placement(features_reported: bool, has_size: bool, has_position: bool) ->
 #[serde(rename_all = "camelCase")]
 pub struct Tab {
     pub id: u32,
+    pub private: bool,
     pub url: Option<String>,
     pub title: Option<String>,
     /// Why the last navigation of this tab was refused, until one works.
@@ -87,9 +88,18 @@ pub struct Tab {
 }
 
 impl Tab {
-    fn blank(id: u32) -> Self {
+    pub fn thumbnail_url(&self) -> Option<&str> {
+        if self.private {
+            None
+        } else {
+            self.url.as_deref()
+        }
+    }
+
+    fn blank(id: u32, private: bool) -> Self {
         Self {
             id,
+            private,
             url: None,
             title: None,
             blocked: None,
@@ -100,6 +110,7 @@ impl Tab {
 /// What the frontend shows: every tab, in order, and which one is on screen.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct BrowserState {
+    pub private_only: bool,
     pub tabs: Vec<Tab>,
     pub active: Option<u32>,
     /// Grows with every snapshot. A command's answer and an event can reach the
@@ -151,15 +162,25 @@ impl TabList {
         self.tabs.iter_mut().find(|tab| tab.id == id)
     }
 
+    /// Reuse only a matching active webview: its profile cannot be changed.
+    pub fn open(&mut self, private: bool) -> Result<u32, Full> {
+        if let Some(tab) = self.active.and_then(|id| self.get(id)) {
+            if tab.private == private {
+                return Ok(tab.id);
+            }
+        }
+        self.add(true, private)
+    }
+
     /// Add a blank tab at the end. It becomes the active one when `activate`
     /// says so, or when there was none.
-    pub fn add(&mut self, activate: bool) -> Result<u32, Full> {
+    pub fn add(&mut self, activate: bool, private: bool) -> Result<u32, Full> {
         if !has_room(self.tabs.len()) {
             return Err(Full);
         }
         self.last_id += 1;
         let id = self.last_id;
-        self.tabs.push(Tab::blank(id));
+        self.tabs.push(Tab::blank(id, private));
         if activate || self.active.is_none() {
             self.active = Some(id);
         }
@@ -185,10 +206,8 @@ impl TabList {
         };
         self.tabs.remove(at);
         if self.tabs.is_empty() {
-            self.last_id += 1;
-            let fresh = self.last_id;
-            self.tabs.push(Tab::blank(fresh));
-            self.active = Some(fresh);
+            self.add(true, super::profile::effective_private(false))
+                .expect("an empty list has room");
         } else if self.active == Some(id) {
             let next = at.min(self.tabs.len() - 1);
             self.active = Some(self.tabs[next].id);
@@ -206,6 +225,7 @@ impl TabList {
     pub fn snapshot(&mut self) -> BrowserState {
         self.revision += 1;
         BrowserState {
+            private_only: super::profile::effective_private(false),
             tabs: self.tabs.clone(),
             active: self.active,
             revision: self.revision,
@@ -296,7 +316,7 @@ mod tests {
     fn list_of(n: usize) -> TabList {
         let mut list = TabList::new();
         for _ in 0..n {
-            list.add(true).unwrap();
+            list.add(true, false).unwrap();
         }
         list
     }
@@ -333,16 +353,16 @@ mod tests {
     #[test]
     fn the_first_tab_is_the_active_one_even_when_not_asked_to_be() {
         let mut list = TabList::new();
-        assert_eq!(list.add(false), Ok(1));
+        assert_eq!(list.add(false, false), Ok(1));
         assert_eq!(list.active(), Some(1));
     }
 
     #[test]
     fn a_tab_added_in_the_foreground_becomes_active_and_one_in_the_background_does_not() {
         let mut list = list_of(1);
-        assert_eq!(list.add(true), Ok(2));
+        assert_eq!(list.add(true, false), Ok(2));
         assert_eq!(list.active(), Some(2));
-        assert_eq!(list.add(false), Ok(3));
+        assert_eq!(list.add(false, false), Ok(3));
         assert_eq!(list.active(), Some(2));
         assert_eq!(list.ids(), [1, 2, 3]);
     }
@@ -354,6 +374,7 @@ mod tests {
             list.get(1),
             Some(&Tab {
                 id: 1,
+                private: false,
                 url: None,
                 title: None,
                 blocked: None
@@ -364,7 +385,7 @@ mod tests {
     #[test]
     fn the_fifth_tab_is_refused() {
         let mut list = list_of(MAX_TABS);
-        assert_eq!(list.add(true), Err(Full));
+        assert_eq!(list.add(true, false), Err(Full));
         assert_eq!(list.len(), MAX_TABS);
         assert_eq!(list.active(), Some(MAX_TABS as u32));
     }
@@ -373,7 +394,7 @@ mod tests {
     fn closing_a_tab_makes_room_for_another() {
         let mut list = list_of(MAX_TABS);
         assert!(list.close(2));
-        assert_eq!(list.add(true), Ok(5));
+        assert_eq!(list.add(true, false), Ok(5));
         assert_eq!(list.ids(), [1, 3, 4, 5]);
     }
 
@@ -381,13 +402,13 @@ mod tests {
     fn ids_are_never_reused() {
         let mut list = list_of(2);
         list.close(2);
-        assert_eq!(list.add(true), Ok(3));
+        assert_eq!(list.add(true, false), Ok(3));
         list.close(3);
         list.close(1);
         // The only tab left was replaced: its successor has a new id too.
         assert_eq!(list.ids(), [4]);
         list.clear();
-        assert_eq!(list.add(true), Ok(5));
+        assert_eq!(list.add(true, false), Ok(5));
     }
 
     #[test]
@@ -454,6 +475,35 @@ mod tests {
     }
 
     #[test]
+    fn private_tabs_cannot_supply_a_thumbnail_or_be_reused_by_normal_open() {
+        let mut list = TabList::new();
+        let private = list.open(true).unwrap();
+        list.get_mut(private).unwrap().url = Some("https://a.test/".into());
+        assert_eq!(list.open(true), Ok(private));
+        assert_eq!(list.get(private).unwrap().thumbnail_url(), None);
+        let normal = list.open(false).unwrap();
+        assert_ne!(private, normal);
+        list.get_mut(normal).unwrap().url = Some("https://a.test/".into());
+        assert_eq!(
+            list.get(normal).unwrap().thumbnail_url(),
+            Some("https://a.test/")
+        );
+        let state = serde_json::to_value(list.snapshot()).unwrap();
+        assert_eq!(state["tabs"][0]["private"], true);
+        assert_eq!(state["tabs"][1]["private"], false);
+        assert_eq!(list.active(), Some(normal));
+    }
+
+    #[test]
+    fn opening_in_another_mode_at_capacity_leaves_every_tab_untouched() {
+        let mut list = list_of(MAX_TABS);
+        let before = list.snapshot();
+        assert_eq!(list.open(true), Err(Full));
+        let after = list.snapshot();
+        assert_eq!((after.tabs, after.active), (before.tabs, before.active));
+    }
+
+    #[test]
     fn the_snapshot_reaches_the_ui_in_camel_case_with_nothing_extra() {
         let mut list = list_of(2);
         list.get_mut(1).unwrap().url = Some("https://a.test/".into());
@@ -466,9 +516,14 @@ mod tests {
         assert_eq!(first["url"], "https://a.test/");
         assert_eq!(first["title"], "A");
         assert_eq!(first["blocked"], serde_json::Value::Null);
-        assert_eq!(first.len(), 4, "an unexpected field would leak: {first:?}");
+        assert_eq!(first["private"], false);
+        assert_eq!(first.len(), 5, "an unexpected field would leak: {first:?}");
         assert_eq!(json["tabs"][1]["blocked"], "nope");
         assert!(json["revision"].as_u64().is_some_and(|n| n > 0));
-        assert_eq!(json.as_object().unwrap().len(), 3);
+        assert_eq!(
+            json["private_only"],
+            crate::navegador::profile::effective_private(false)
+        );
+        assert_eq!(json.as_object().unwrap().len(), 4);
     }
 }

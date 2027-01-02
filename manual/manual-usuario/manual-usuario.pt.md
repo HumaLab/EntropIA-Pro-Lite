@@ -445,7 +445,15 @@ O **Navegador** abre páginas web dentro do EntropIA e salva o que você encontr
 
 As fontes web não pertencem a nenhuma coleção. **Copiar para coleção** cria um documento novo e independente, e **Copiar para o Zotero** cria o item na biblioteca que você escolher; nos dois casos a fonte original não muda, e apagá-la não apaga as cópias. Se o Zotero não estiver aberto, a cópia fica na fila e é enviada sozinha quando ele responder. Se a página já estava nessa biblioteca, ela não é duplicada: é vinculada e, com uma [chave do Zotero](#capitulo-16-configuracion-y-herramientas-generales) com permissão de escrita, os campos que faltam são preenchidos, sem sobrescrever nenhum que já tenha dados.
 
-O Navegador não guarda cookies nem sessões: um login dura enquanto o aplicativo está aberto. Alguns endereços e downloads são bloqueados por segurança; o motivo aparece abaixo da barra de endereço. O Navegador está disponível no Windows, no macOS e no Linux; se no seu sistema a página não for exibida, o aviso **Não foi possível abrir a página** indica o motivo.
+No **modo normal**, o Navegador usa um perfil próprio. Se o site oferecer a opção **Lembrar de mim**, os cookies persistentes podem manter a sessão ao reiniciar o EntropIA. O site define quando a sessão expira. Isso não salva nem preenche sua senha.
+
+Para navegar sem manter a sessão, selecione **Abrir aba anônima** e feche a aba ao terminar. Trocar de aba não a fecha. Os downloads e as fontes salvas permanecem disponíveis nos dois modos.
+
+Nas versões do macOS anteriores à 14, apenas o modo anônimo está disponível.
+
+Selecione **Configurações → Manutenção → Navegador → Limpar dados de navegação** e confirme para limpar os dados ao reiniciar o EntropIA. Será preciso entrar novamente nos sites. Suas coleções, fontes salvas e downloads não serão excluídos.
+
+Alguns endereços e downloads são bloqueados por segurança; o motivo aparece abaixo da barra de endereço. O Navegador está disponível no Windows, no macOS e no Linux; se no seu sistema a página não for exibida, o aviso **Não foi possível abrir a página** indica o motivo.
 
 ---
 

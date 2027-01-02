@@ -19,6 +19,7 @@ const tab = (id: number, patch: Partial<BrowserTab> = {}): BrowserTab => ({
   url: null,
   title: null,
   blocked: null,
+  private: false,
   ...patch,
 })
 
@@ -136,10 +137,11 @@ describe('parseBrowserState', () => {
     }
     expect(parseBrowserState(raw)).toEqual({
       tabs: [
-        { id: 2, url: 'https://a.test/', title: 'A', blocked: null },
-        { id: 5, url: null, title: null, blocked: null },
+        { id: 2, url: 'https://a.test/', title: 'A', blocked: null, private: false },
+        { id: 5, url: null, title: null, blocked: null, private: false },
       ],
       active: 5,
+      private_only: false,
       revision: 7,
     })
   })
@@ -200,8 +202,8 @@ describe('what the backend enforces', () => {
       const body = new RegExp(String.raw`pub struct ${name} \{([^}]*)\}`).exec(tabsRs)?.[1] ?? ''
       return [...body.matchAll(/pub (\w+):/g)].map((match) => match[1]).sort()
     }
-    expect(fields('Tab')).toEqual(['blocked', 'id', 'title', 'url'])
-    expect(fields('BrowserState')).toEqual(['active', 'revision', 'tabs'])
+    expect(fields('Tab')).toEqual(['blocked', 'id', 'private', 'title', 'url'])
+    expect(fields('BrowserState')).toEqual(['active', 'private_only', 'revision', 'tabs'])
     const parsed = parseBrowserState({ tabs: [{ id: 1 }], active: 1, revision: 1 })
     expect(Object.keys(parsed.tabs[0]!).sort()).toEqual(fields('Tab'))
     expect(Object.keys(parsed).sort()).toEqual(fields('BrowserState'))

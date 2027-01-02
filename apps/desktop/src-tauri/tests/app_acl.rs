@@ -36,6 +36,16 @@ fn sync_login() -> &'static str {
 }
 
 #[tauri::command]
+fn navegador_schedule_clear() -> &'static str {
+    "ran"
+}
+
+#[tauri::command]
+fn navegador_clear_pending() -> &'static str {
+    "ran"
+}
+
+#[tauri::command]
 fn navegador_open() -> &'static str {
     "ran"
 }
@@ -245,7 +255,9 @@ const SENSITIVE_APP_COMMANDS: [&str; 4] = [
 
 /// The commands the Navegador view drives its child webview with. The page
 /// inside that webview must never reach them.
-const NAVEGADOR_COMMANDS: [&str; 33] = [
+const NAVEGADOR_COMMANDS: [&str; 35] = [
+    "navegador_schedule_clear",
+    "navegador_clear_pending",
     "navegador_open",
     "navegador_navigate",
     "navegador_back",
@@ -293,6 +305,8 @@ fn build_app() -> App<tauri::test::MockRuntime> {
             settings_get_all,
             open_external_url,
             sync_login,
+            navegador_schedule_clear,
+            navegador_clear_pending,
             navegador_open,
             navegador_navigate,
             navegador_back,

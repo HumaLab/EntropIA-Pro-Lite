@@ -220,7 +220,13 @@ describe('createNavegadorStore', () => {
 })
 
 const browser = (revision: number, ids: number[], active: number | null): BrowserState => ({
-  tabs: ids.map((id) => ({ id, url: `https://a.test/${id}`, title: null, blocked: null })),
+  tabs: ids.map((id) => ({
+    id,
+    url: `https://a.test/${id}`,
+    title: null,
+    blocked: null,
+    private: false,
+  })),
   active,
   revision,
 })

@@ -45,7 +45,7 @@ El manual combina capturas reales de EntropIA Lite, detalles recortados de esas 
 
 | Función visible | Disponibilidad / alcance | Sección del manual |
 |---|---|---|
-| **Navegador**: navegar con hasta 4 solapas; **Capturar página** o **Capturar selección**; guardar PDF verificados; **Fuentes guardadas**; **Copiar a colección** o **Copiar a Zotero** | Necesita Internet. Las fuentes web no pertenecen a ninguna colección y las copias son independientes. No conserva cookies ni sesiones entre usos de la aplicación. | [Cap. 4](manual-usuario.md#navegador) |
+| **Navegador**: navegar con hasta 4 solapas; **Capturar página** o **Capturar selección**; guardar PDF verificados; **Fuentes guardadas**; **Copiar a colección** o **Copiar a Zotero** | Necesita Internet. Las fuentes web no pertenecen a ninguna colección y las copias son independientes. El modo normal admite cookies persistentes. El modo incógnito no conserva la sesión. | [Cap. 4](manual-usuario.md#navegador) |
 | Crear, editar y eliminar colecciones | Disponible; al eliminar una colección, también se elimina su contenido asociado. | [Cap. 4](manual-usuario.md#capitulo-4-crear-y-organizar-un-corpus) |
 | Filtrar colecciones y buscar documentos | Disponible; no hay una opción para ordenar las colecciones manualmente. | [Cap. 4](manual-usuario.md#capitulo-4-crear-y-organizar-un-corpus) |
 | Importar uno o varios archivos con el selector o arrastrándolos | Disponible para los formatos indicados en el manual; importar no reconoce texto ni transcribe audio automáticamente. | [Cap. 1](manual-usuario.md#capitulo-1-inicio-rapido), [cap. 4](manual-usuario.md#capitulo-4-crear-y-organizar-un-corpus) |

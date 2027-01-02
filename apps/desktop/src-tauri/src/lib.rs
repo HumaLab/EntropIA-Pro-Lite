@@ -49,6 +49,7 @@ mod llm;
 mod local_modes_offer;
 mod logging;
 mod navegador;
+mod navegador_clear;
 mod nlp;
 mod ocr;
 #[cfg(feature = "local-ml")]
@@ -192,7 +193,7 @@ fn show_setup_dialog(
 }
 
 /// Creates the main window from its `tauri*.conf.json` entry.
-fn create_main_window(app: &tauri::App) -> tauri::Result<()> {
+fn create_main_window(app: &tauri::AppHandle) -> tauri::Result<()> {
     let config = app
         .config()
         .app
@@ -215,7 +216,9 @@ fn development_window_title() -> String {
 }
 
 #[cfg(debug_assertions)]
-fn apply_development_window_title(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
+fn apply_development_window_title(
+    app: &tauri::AppHandle,
+) -> Result<(), Box<dyn std::error::Error>> {
     let window = app
         .get_webview_window("main")
         .ok_or_else(|| std::io::Error::other("main window is unavailable"))?;
@@ -1802,18 +1805,53 @@ pub fn run() {
             // setup, and a page already loaded then calls commands whose state
             // does not exist yet, which aborts the process. Hence
             // `"create": false` in the `tauri*.conf.json` files.
-            create_main_window(app).map_err(|e| {
-                fail("No se pudo crear la ventana principal.", e.to_string())
-            })?;
-            // Reveals the main window anyway if the frontend never signals.
-            splash::start_watchdog(app.handle());
-            #[cfg(debug_assertions)]
-            apply_development_window_title(app)?;
-            attach_close_orchestration(app.handle());
-            if let Some(window) = app.get_webview_window("main") {
-                crash_trace::watch_webview_processes(&window);
-                #[cfg(windows)]
-                window_transitions::disable_dwm_transitions(&window);
+            let open_main = move |handle: &tauri::AppHandle, cleanup: Result<(), String>| {
+                if let Err(error) = cleanup {
+                    log::error!(target: "setup", "Navegador cleanup failed: {error}");
+                    show_setup_dialog(
+                        handle,
+                        "Navegador",
+                        format!("No se pudieron borrar los datos de navegación. El borrado sigue pendiente para el próximo inicio.\n\n{error}"),
+                        MessageDialogKind::Warning,
+                    );
+                }
+                create_main_window(handle).map_err(|e| {
+                    fail("No se pudo crear la ventana principal.", e.to_string())
+                })?;
+                // Reveals the main window anyway if the frontend never signals.
+                splash::start_watchdog(handle);
+                #[cfg(debug_assertions)]
+                apply_development_window_title(handle)?;
+                attach_close_orchestration(handle);
+                if let Some(window) = handle.get_webview_window("main") {
+                    crash_trace::watch_webview_processes(&window);
+                    #[cfg(windows)]
+                    window_transitions::disable_dwm_transitions(&window);
+                }
+                Ok::<_, Box<dyn std::error::Error>>(())
+            };
+            let exclusive = app.try_state::<instance_guard::InstanceGuard>().is_some();
+            #[cfg(not(target_os = "macos"))]
+            open_main(app.handle(), navegador_clear::on_start(app.handle(), exclusive))?;
+            #[cfg(target_os = "macos")]
+            if navegador_clear::navegador_clear_pending(app.handle().clone()).unwrap_or(true) {
+                // WKWebsiteDataStore callbacks require the main event loop.
+                // Keep IPC unavailable until the named store is gone or failed.
+                let handle = app.handle().clone();
+                tauri::async_runtime::spawn(async move {
+                    let result = navegador_clear::on_start(&handle, exclusive).await;
+                    let main = handle.clone();
+                    if let Err(error) = handle.run_on_main_thread(move || {
+                        if open_main(&main, result).is_err() {
+                            main.exit(1);
+                        }
+                    }) {
+                        log::error!(target: "setup", "Could not open main window: {error}");
+                        handle.exit(1);
+                    }
+                });
+            } else {
+                open_main(app.handle(), Ok(()))?;
             }
 
             // On Linux, WebKitGTK denies media-device permission requests by default.
@@ -2121,6 +2159,8 @@ pub fn run() {
             app_logs::logs_append,
             app_close_flushed,
             open_external_url,
+            navegador_clear::navegador_schedule_clear,
+            navegador_clear::navegador_clear_pending,
             navegador::commands::navegador_open,
             navegador::commands::navegador_navigate,
             navegador::commands::navegador_back,

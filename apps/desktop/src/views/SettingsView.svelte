@@ -279,6 +279,7 @@
   import VercelFallbackCard from './VercelFallbackCard.svelte'
   import SyncSettingsCard from './SyncSettingsCard.svelte'
   import MaintenanceSettingsCard from './MaintenanceSettingsCard.svelte'
+  import NavegadorSettingsCard from './settings/NavegadorSettingsCard.svelte'
   import SearchIndexSettingsCard from './SearchIndexSettingsCard.svelte'
   import { onSettingsTabRequest } from '$lib/settings-tab-request'
   import { reasoningHintText, reasoningMenuItems, reasoningValueText } from '$lib/reasoning-menu'
@@ -5329,6 +5330,7 @@
     {:else if activeTab === 'maintenance'}
       <SearchIndexSettingsCard />
       <MaintenanceSettingsCard />
+      <NavegadorSettingsCard />
     {:else if activeTab === 'appearance'}
       <AppearanceTab />
     {/if}

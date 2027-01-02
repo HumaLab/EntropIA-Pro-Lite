@@ -83,6 +83,11 @@ describe('computeBounds', () => {
 function fakeApi() {
   const calls: string[] = []
   const api: ViewerApi = {
+    state: async () => ({
+      tabs: [{ id: 1, private: false, url: null, blocked: null, title: null }],
+      active: 1,
+      revision: 1,
+    }),
     open: vi.fn(async (url: string, b: ViewerBounds) => {
       calls.push(`open ${url} ${b.width}x${b.height}`)
     }),
@@ -214,6 +219,7 @@ describe('createViewerSession', () => {
             resolve()
           }
         }),
+      state: vi.fn(),
       setBounds: async () => void order.push('bounds'),
       setVisible: async () => void order.push('visible'),
       close: async () => void order.push('close'),
@@ -226,6 +232,18 @@ describe('createViewerSession', () => {
     releaseOpen()
     await Promise.all([shown, closed])
     expect(order).toEqual(['open done', 'close'])
+  })
+
+  it('never restores a private view over a normal native tab', async () => {
+    const { api, calls } = fakeApi()
+    const session = createViewerSession(api)
+    await session.show('a', 'https://example.com/', bounds(800, 600))
+    await session.hide('a')
+    await expect(
+      session.show('a', 'https://example.com/', bounds(700, 500), { private: true, tab: 1 })
+    ).rejects.toThrow()
+    expect(calls).not.toContain('bounds 700x500')
+    expect(calls).not.toContain('visible true')
   })
 
   it('survives a failing call and keeps going', async () => {
@@ -270,11 +288,17 @@ describe('the calls that act on a tab', () => {
       revision: 3,
     })
     expect(await navegadorNewTab()).toEqual({
-      tabs: [{ id: 1, url: 'https://a.test/', title: 'A', blocked: null }],
+      private_only: false,
+      tabs: [{ id: 1, url: 'https://a.test/', title: 'A', blocked: null, private: false }],
       active: 1,
       revision: 3,
     })
     vi.mocked(invoke).mockResolvedValueOnce('nonsense')
-    expect(await navegadorState()).toEqual({ tabs: [], active: null, revision: 0 })
+    expect(await navegadorState()).toEqual({
+      tabs: [],
+      active: null,
+      revision: 0,
+      private_only: false,
+    })
   })
 })
