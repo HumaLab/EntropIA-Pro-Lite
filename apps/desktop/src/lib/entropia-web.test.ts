@@ -73,8 +73,11 @@ describe('whileSending', () => {
 
   it('shows each step of the send in the footer and clears it at the end', async () => {
     let finish: () => void = () => {}
+    let connectingLabel: string | null = null
     const done = whileSending({ kind: 'collection', id: 'c1', name: 'Cartas' }, (update) => {
-      update({ part: { index: 2, total: 3 } })
+      update({ connecting: true })
+      connectingLabel = label()
+      update({ connecting: false, part: { index: 2, total: 3 } })
       return new Promise<void>((resolve) => (finish = resolve))
     })
     await vi.waitFor(() => expect(get(webSending)?.part).toBeDefined())
@@ -87,6 +90,9 @@ describe('whileSending', () => {
 
     finish()
     await done
+    expect(connectingLabel).toBe(
+      'Se abrió una ventana: entrá con tu cuenta y apretá «Conectar». El envío continúa automáticamente.'
+    )
     expect(get(webSending)).toBeNull()
     expect(uploadHandlers).toHaveLength(0)
   })

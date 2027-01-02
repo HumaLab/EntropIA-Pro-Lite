@@ -355,7 +355,7 @@ Las tarjetas muestran recuentos resumidos. Al abrir una colección, el panel de 
 
 ### 4.2. Importar archivos
 
-Dentro de una colección, pulsá **Importar documento** o arrastrá los archivos sobre ella. Se permite seleccionar varios archivos.
+Dentro de una colección, pulsá **Importar → Importar documentos** o arrastrá los archivos sobre ella. Se permite seleccionar varios archivos.
 
 | Tipo | Extensiones que se pueden importar |
 |---|---|
@@ -374,7 +374,7 @@ Durante la importación, **Resumen de importación** informa qué archivo se pro
 <a id="internet-archive"></a>
 ### 4.3. Importar desde Internet Archive
 
-Podés traer PDF e imágenes públicos de [archive.org](https://archive.org) sin descargarlos a mano. Abrí el diálogo desde **Inicio → Importar → Desde Internet Archive** o, dentro de una colección, con el botón **Importar desde Internet Archive** junto a **Importar documento**. El diálogo ocupa casi toda la ventana: a la izquierda, los **Resultados**; a la derecha, el **Registro seleccionado** con sus **Archivos**.
+Podés traer PDF e imágenes públicos de [archive.org](https://archive.org) sin descargarlos a mano. Abrí el diálogo desde **Inicio → Importar → Desde Internet Archive** o, dentro de una colección, desde **Importar → Importar desde Internet Archive**. El diálogo ocupa casi toda la ventana: a la izquierda, los **Resultados**; a la derecha, el **Registro seleccionado** con sus **Archivos**.
 
 1. En **Descubrimiento**, elegí cómo encontrar el material:
    - **Buscar:** completá **Texto libre**, **Título**, **Autor** o los años **Desde el año** / **Hasta el año** y pulsá **Buscar en el archivo**. **Resultados por página** cambia cuántos se ven a la vez; **Anterior** y **Siguiente** recorren las páginas.
@@ -418,10 +418,12 @@ En la colección, **Buscar documentos...** consulta nombres, datos y contenido i
 
 ### 4.6. Exportar una colección
 
+Abrí **Exportar** junto al buscador de documentos. **Exportar a EntropIA Web** envía la colección directamente a tu cuenta.
+
 La colección ofrece dos descargas:
 
 - **Descargar el texto de la colección** junta en un solo archivo el texto extraído de todos sus documentos, en orden: **Texto (.txt)**, **Markdown (.md)**, **PDF (.pdf)**, **Word (.docx)** o **CSV (.csv)**. Las páginas con texto nativo del PDF se marcan **(texto nativo del PDF)**; en el CSV, cada fila lleva **documento**, **archivo**, **origen** (`ocr` o `nativo`) y **texto**. Si ningún documento tiene texto, se avisa y no se descarga nada. Al terminar, un aviso confirma la ruta exacta donde quedó guardado el archivo (**Texto de la colección guardado en …**). Sirve para leer, compartir o llevar el corpus a otra herramienta de análisis.
-- **Llevar a EntropIA Web** guarda en un archivo los datos de la colección, sus documentos, textos y análisis. Podés sumar las imágenes y los PDF; los audios no viajan, sí su transcripción. Después subís el archivo en <https://hlab.com.ar/investigacion/importar-entropia>.
+- **Descargar archivo para EntropIA Web** guarda en un archivo los datos de la colección, sus documentos, textos y análisis. Podés sumar las imágenes y los PDF; los audios no viajan, sí su transcripción. Después subís el archivo en <https://hlab.com.ar/investigacion/importar-entropia>.
 
 Ninguna de las dos sirve para reconstruir la colección en EntropIA. Para guardar todo, incluidos los archivos, usá las [copias de seguridad](#copias-de-seguridad).
 
@@ -1742,7 +1744,8 @@ Elegí el formato según lo que quieras conservar. Los botones de exportación n
 | Desde | Acción/formato | Qué guardar o tener en cuenta |
 |---|---|---|
 | Colección | **Descargar el texto de la colección**: TXT, Markdown, PDF, Word o CSV. | Todo el texto extraído de la colección en un archivo, documento por documento, marcando el texto nativo. |
-| Colección | **Llevar a EntropIA Web** | Guarda datos de la colección y, si lo marcás, sus imágenes y PDF. No incluye los audios. No podés usarlo para reconstruir la colección. |
+| Colección | **Exportar a EntropIA Web** | Envía la colección directamente a tu cuenta. |
+| Colección | **Descargar archivo para EntropIA Web** | Guarda datos de la colección y, si lo marcás, sus imágenes y PDF. No incluye los audios. No podés usarlo para reconstruir la colección. |
 | Documento → **Texto extraído sobre el visor**, en PDF/imágenes | **Copiar** y **Descargar** como Markdown, PDF o Word (`.docx`). | Texto OCR de la página seleccionada. La transcripción de audio no tiene ese menú; copiá su campo editable manualmente. |
 | Chat de investigación | Descargar conversación como PDF desde el historial. | Guarda en Descargas las preguntas, respuestas y títulos de fuentes, no los archivos originales. |
 | Investigación | Descargar como Markdown, HTML o Word (`.docx`). | Guarda el informe y las fuentes disponibles; no hay opción PDF en esa pantalla. |
@@ -2009,7 +2012,7 @@ Antes de recurrir a ayuda, anotá el nombre de la pantalla, el paso, el mensaje 
 
 > **Atención**
 >
-> Eliminar una colección o un documento puede borrar sus datos y archivos asociados. Si eliminás una página o archivo citado, el pasaje guardado puede dejar de abrir la fuente. El archivo JSON de la colección no incluye los documentos originales ni permite reconstruirla; solo una copia de seguridad hecha antes del borrado permite recuperarla.
+> Eliminar una colección o un documento puede borrar sus datos y archivos asociados. Si eliminás una página o archivo citado, el pasaje guardado puede dejar de abrir la fuente. El archivo JSON de la colección no permite reconstruirla; solo una copia de seguridad hecha antes del borrado permite recuperarla.
 
 > **Atención**
 >

@@ -40,7 +40,9 @@ describe('the collection toolbar stretches at a narrow pane width, but its icon-
     // The search field stretches through its own wrapper, so no rule reaches
     // into SearchBar or Button with :global().
     const block = blockFor('@container pane (max-width: 720px)')
-    expect(block).toMatch(/\.collection-toolbar__search\s*\{/)
+    expect(block).toMatch(/\.collection-toolbar\s*\{[^}]*width: 100%;\s*flex-basis: auto/)
+    expect(blockFor('.collection-toolbar {')).toContain('flex-wrap: nowrap')
+    expect(blockFor('.collection-toolbar__search {')).toContain('min-width: 0')
     expect(STYLES).not.toMatch(/:global\(\.(?:btn|search-bar)\b/)
     expect(STYLES).not.toMatch(/btn--icon-only/)
   })

@@ -429,6 +429,8 @@ describe('HelpBubble (S13, T17)', () => {
     render(HelpBubble)
     await openPanel()
 
+    const panel = screen.getByRole('dialog', { name: 'Ayuda' })
+    expect(panel).toHaveClass('help-bubble__panel--compact')
     const maximize = screen.getByRole('button', { name: 'Maximizar' })
     expect(screen.queryByRole('button', { name: 'Restaurar' })).not.toBeInTheDocument()
 
@@ -437,9 +439,11 @@ describe('HelpBubble (S13, T17)', () => {
     expect(screen.queryByRole('button', { name: 'Maximizar' })).not.toBeInTheDocument()
     const restore = screen.getByRole('button', { name: 'Restaurar' })
     expect(restore).toBeInTheDocument()
+    expect(panel).not.toHaveClass('help-bubble__panel--compact')
     expect(screen.getByRole('dialog', { name: 'Ayuda' })).toHaveAttribute('data-maximized', 'true')
 
     await fireEvent.click(restore)
+    expect(panel).toHaveClass('help-bubble__panel--compact')
 
     expect(screen.getByRole('button', { name: 'Maximizar' })).toBeInTheDocument()
     expect(screen.getByRole('dialog', { name: 'Ayuda' })).toHaveAttribute('data-maximized', 'false')
@@ -678,10 +682,11 @@ describe('HelpBubble (S13, T17)', () => {
         const panel = screen.getByRole('dialog', { name: 'Ayuda' })
         expect(panel).toHaveAttribute('data-vertical', 'above')
         // Horizontally inside: the default opens to the right of the
-        // centred bubble, 400px wide, within the 1024px window…
+        // centred bubble, 440px wide, within the 1024px window…
         const left = Number.parseFloat(panel.style.left)
         expect(left).toBe(484 + 56 + 12)
-        expect(left + 400).toBeLessThanOrEqual(1024)
+        expect(panel.style.maxWidth).toBe(`${1024 - left}px`)
+        expect(left + 440).toBeLessThanOrEqual(1024)
         // …and vertically inside: 560px tall, above the status bar.
         const bottom = Number.parseFloat(panel.style.bottom)
         expect(700 - bottom - 560).toBeGreaterThanOrEqual(0)
@@ -767,6 +772,13 @@ describe('HelpBubble (S13, T17)', () => {
       expect(styleRule(bubbleStyles, '.help-bubble__actions')).not.toMatch(/position:\s*absolute/)
     })
 
+    it('fits beside a centred bubble and keeps the compact selectors on one line', () => {
+      expect(styleRule(bubbleStyles, '.help-bubble__panel')).toContain('width: 440px')
+      expect(bubbleStyles).toMatch(
+        /\.help-bubble__panel--compact :global\(\.composer-controls\)\s*\{[^}]*flex-wrap:\s*nowrap/
+      )
+    })
+
     it('lets the body fill the panel without clipping controls', () => {
       const body = styleRule(bubbleStyles, '.help-bubble__body')
       expect(body).toMatch(/flex:\s*1/)
@@ -845,6 +857,7 @@ describe('HelpBubble docked in a view (Navegador)', () => {
     await openPanel()
 
     expect(screen.queryByRole('button', { name: 'Maximizar' })).not.toBeInTheDocument()
+    expect(slot.querySelector('#help-bubble-panel')).not.toHaveClass('help-bubble__panel--compact')
     expect(screen.getByRole('button', { name: 'Cerrar ayuda' })).toBeInTheDocument()
   })
 

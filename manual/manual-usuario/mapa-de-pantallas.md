@@ -675,15 +675,15 @@
 - «Abrir hlab.com.ar/investigacion/importar-entropia»
 - «Calculando el peso de las imágenes...»
 - «Cuidado: el archivo va a contener tu llave. Cualquiera que lo tenga puede gastar con tu cuenta. Mandalo sólo por un canal privado.»
+- «Descargar archivo»
+- «Descargar archivo para EntropIA Web»
 - «En esa carpeta ya hay un archivo con el mismo nombre. Elegí otra carpeta.»
 - «Esta colección no tiene imágenes ni PDF para incluir.»
-- «Guardar archivo»
 - «Incluir las imágenes y los PDF dentro del archivo»
 - «Incluir mi llave de IA (para no cargarla de nuevo)»
 - «Listo: {count} archivos en {path}. Ahora abrí EntropIA Web y subilos todos.»
 - «Listo: {path}. Ahora abrí EntropIA Web y subí ahí el archivo.»
 - «Llave de OpenRouter de EntropIA»
-- «Llevar a EntropIA Web»
 - «No entra en un solo archivo (el tope es 64 MB): se va a guardar en {count} o más archivos numerados, en la carpeta que elijas. Subilos todos a EntropIA Web. Desde el segundo, revisá que esté elegido el mismo proyecto.»
 - «Ojo: {count} documento(s) pesan más de 64 MB por sí solos. No se pueden partir y la web va a rechazar esos archivos.»
 - «Para incluirla, EntropIA tendría que leerla y acá no puede: o no hay ninguna cargada, o está protegida en el almacén de claves del sistema. Cargala a mano en EntropIA Web.»
@@ -761,13 +761,13 @@
 
 - «Abrir en EntropIA Web»
 - «Es pesada: va a salir en {count} o más tandas, una detrás de otra. Todas quedan en la misma colección de la web.»
+- «Exportada a EntropIA Web, en «{project}»: {count} documento(s).»
+- «Exportar»
 - «Incluir las imágenes y los PDF»
-- «La colección va directo a tu cuenta de EntropIA Web, con los documentos, su texto, los nombres, las relaciones y las notas. Si ya la publicaste antes, se suma a la misma. La primera vez se abre el navegador para que entres con tu cuenta y apruebes esta computadora.»
-- «No llegó la aprobación desde el navegador. Volvé a apretar «Publicar en EntropIA Web».»
-- «Publicada en EntropIA Web, en «{project}»: {count} documento(s).»
-- «Publicar»
-- «Se publicó, pero {count} archivo(s) no se pudieron leer del disco y quedaron sin su imagen.»
-- «Suma {count} imagen(es) o PDF, unos {size} además del texto. Sin esta opción se publica el texto, pero no las imágenes.»
+- «La colección va directo a tu cuenta de EntropIA Web, con los documentos, su texto, los nombres, las relaciones y las notas. Si ya la exportaste, se suma a la misma. La primera vez se abre el navegador para que entres con tu cuenta y apruebes esta computadora.»
+- «No llegó la aprobación desde el navegador. Volvé a apretar «Exportar a EntropIA Web».»
+- «Se exportó, pero {count} archivo(s) no se pudieron leer del disco y quedaron sin su imagen.»
+- «Suma {count} imagen(es) o PDF, unos {size} además del texto. Sin esta opción se exporta el texto, pero no las imágenes.»
 - «Va a tu cuenta de EntropIA Web: {email}.»
 
 ### social
@@ -782,7 +782,7 @@
 - «Facebook»
 - «Importando publicaciones en «{name}»: {done} de {total}»
 - «Importando publicaciones: {done} de {total}...»
-- «Importar publicaciones y comentarios (Facebook, Instagram, X, CSV)»
+- «Importar publicaciones y comentarios»
 - «Instagram»
 - «Ir a la colección»
 - «Leyendo los archivos...»
@@ -812,21 +812,25 @@
 - «Cargando más documentos...» `collection.loadingMore`
 - «Cargar más documentos» `collection.loadMore`
 - «Colección activa» `collection.active`
+- «Descargar archivo para EntropIA Web» `collection.export`
 - «Documentos» `collection.documentsFallback`
 - «Documentos de la colección» `collection.gridAria`
 - «Eliminar documento» `collection.deleteItemAria, collection.deleteItemTitle`
 - «Eliminar página» `collection.deleteAssetAria, collection.deleteAssetTitle`
+- «En la colección del lote» `collection.importAppDestination`
 - «Esta página está citada en {count} documento(s) de Escritura: {documents}. Las citas no se borran — conservan el fragmento y los metadatos que registraste — pero dejan de poder abrir la fuente.» `collection.deleteAssetCited`
 - «Exportando...» `collection.exporting`
-- «Guardar un archivo para EntropIA Web» `collection.export`
+- «Exportar a EntropIA Web» `collection.publishWeb`
 - «Importando...» `collection.importing`
+- «Importar carpeta» `collection.importFolder`
+- «Importar desde EntropIA App» `collection.importApp`
 - «Importar desde Internet Archive» `collection.importFromInternetArchive`
 - «Importar documento» `collection.import`
+- «Importar documentos» `collection.importDocuments`
 - «Importá, explorá y mantené ordenados los documentos de esta colección.» `collection.subtitle`
 - «Limpiar búsqueda» `collection.searchClear`
 - «No encontramos documentos para esa búsqueda. Probá ajustando el texto o limpiando el filtro.» `collection.emptySearch`
 - «No hay más documentos» `collection.endOfCollection`
-- «Publicar en EntropIA Web» `collection.publishWeb`
 - «Reintentar» `collection.retryPage`
 - «Soltá archivos acá para importarlos a esta colección.» `collection.dropHint`
 - «Todavía no hay documentos en esta colección. Importá archivos para empezar a trabajar.» `collection.empty`
@@ -1355,7 +1359,7 @@
 - «EntropIA Web está guardando «{name}»...»
 - «Enviando «{name}» a EntropIA Web: {percent} %»
 - «Preparando «{name}» para EntropIA Web...»
-- «Se abrió una ventana: entrá con tu cuenta y apretá «Conectar». La publicación sigue sola después.»
+- «Se abrió una ventana: entrá con tu cuenta y apretá «Conectar». El envío continúa automáticamente.»
 - «Ver qué se está enviando»
 
 ## Errores
@@ -1381,9 +1385,9 @@
 - «No se pudo calcular el peso de las imágenes. Podés guardar sólo el texto.»
 - «No se pudo eliminar el documento. No se eliminó ningún archivo: {message}»
 - «No se pudo eliminar la página: {message}»
+- «No se pudo exportar a EntropIA Web: {message}»
 - «No se pudo exportar el texto de la colección»
 - «No se pudo exportar la colección»
-- «No se pudo publicar en EntropIA Web: {message}»
 - «creando documento»
 - «error: {message}»
 - «importando {name}»

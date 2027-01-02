@@ -146,12 +146,13 @@
         `bottom: ${PANEL_MAXIMIZED_BOTTOM_PX}px`
       )
     }
-    const parts: string[] = []
-    if (panelSide === 'left') {
-      parts.push(`right: ${viewport.width - position.x + PANEL_GAP_PX}px`)
-    } else {
-      parts.push(`left: ${position.x + HELP_BUBBLE_SIZE_PX + PANEL_GAP_PX}px`)
-    }
+    const opensLeft = panelSide === 'left'
+    const inset =
+      (opensLeft ? viewport.width - position.x : position.x + HELP_BUBBLE_SIZE_PX) + PANEL_GAP_PX
+    const parts = [
+      `${opensLeft ? 'right' : 'left'}: ${inset}px`,
+      `max-width: ${viewport.width - inset}px`,
+    ]
     if (panelVertical === 'above') {
       parts.push(`bottom: ${viewport.height - position.y + PANEL_GAP_PX}px`)
     } else {
@@ -342,7 +343,11 @@
   id={PANEL_ID}
   class={[
     'help-bubble__panel',
-    { 'help-bubble__panel--maximized': maximized && !docked, 'help-bubble__panel--docked': docked },
+    {
+      'help-bubble__panel--compact': !maximized && !docked,
+      'help-bubble__panel--maximized': maximized && !docked,
+      'help-bubble__panel--docked': docked,
+    },
   ]}
   role="dialog"
   aria-label={$currentLocale && t('help.title')}
@@ -463,12 +468,50 @@
     z-index: var(--z-assistant);
     display: flex;
     flex-direction: column;
-    width: min(400px, calc(100vw - 32px));
+    width: 440px;
     height: min(560px, calc(100vh - 32px));
     border: 1px solid var(--border-panel);
     border-radius: var(--radius-dialog);
     background: color-mix(in srgb, var(--color-surface-elevated) 96%, var(--color-bg));
     box-shadow: var(--shadow-lg);
+  }
+
+  .help-bubble__panel--compact :global(.chat-composer__actions) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    width: 100%;
+    gap: var(--space-1);
+  }
+
+  /* Dictation status or errors must not take space from the controls. */
+  .help-bubble__panel--compact :global(.chat-composer__actions > .feedback) {
+    grid-column: 1 / -1;
+    order: -1;
+  }
+
+  /* Only the model yields space; SelectTrigger already ellipsizes its label. */
+  .help-bubble__panel--compact :global(.composer-controls) {
+    flex-wrap: nowrap;
+    gap: 2px;
+  }
+
+  .help-bubble__panel--compact :global(.composer-controls .select-trigger) {
+    gap: var(--space-1);
+    padding-inline: var(--space-1);
+  }
+
+  .help-bubble__panel--compact :global(.composer-controls .context) {
+    width: 16px;
+    height: 16px;
+  }
+
+  .help-bubble__panel--compact :global(.chat-composer__actions > .btn) {
+    --control-height-md: var(--control-height-sm);
+  }
+
+  .help-bubble__panel--compact :global(.chat-composer__actions > .btn svg) {
+    width: var(--space-4);
+    height: var(--space-4);
   }
 
   /* Beside the Navegador's page (S2): the view's column sets the size. */

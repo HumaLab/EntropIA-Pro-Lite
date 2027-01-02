@@ -7,8 +7,10 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock }))
 vi.mock('@tauri-apps/api/event', () => ({ listen: () => Promise.resolve(() => {}) }))
 
 import { navegadorSession } from '$lib/navegador'
+import { navegadorStore } from '$lib/navegador-store'
 import { webPeek } from '$lib/web-peek'
 import { workspace } from '$lib/workspace'
+import NavegadorView from '../views/NavegadorView.svelte'
 import WebPeek from './WebPeek.svelte'
 
 const URL_ = 'https://hlab.com.ar/s/1'
@@ -24,6 +26,7 @@ describe('WebPeek', () => {
     invokeMock.mockReset()
     invokeMock.mockResolvedValue(state)
     await navegadorSession.close()
+    navegadorStore.reset()
     invokeMock.mockClear()
     vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue(
       new DOMRect(16, 200, 460, 500)
@@ -85,12 +88,38 @@ describe('WebPeek', () => {
   it('hands the same page to the Navegador, in a tab of its own', async () => {
     const from = workspace.activeTabId
     const view = await open()
+    invokeMock.mockClear()
     await fireEvent.click(screen.getByRole('button', { name: 'Abrir en el Navegador' }))
     expect(get(webPeek)).toBeNull()
     view.unmount()
     expect(workspace.activeNavigation.current.name).toBe('navegador')
     expect(workspace.navigationFor(from).current.name).toBe('home')
-    expect(commands()).not.toContain('navegador_close_tab')
+
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue(
+      new DOMRect(80, 90, 1100, 720)
+    )
+    const browser = render(NavegadorView)
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith('navegador_set_visible', { visible: true })
+    )
+    expect(screen.getByRole('button', { name: 'HLab' })).toHaveAttribute('aria-current', 'true')
+    expect(screen.getByRole('textbox', { name: 'Dirección' })).toHaveValue(URL_)
+
     workspace.closeTab(workspace.activeTabId)
+    browser.unmount()
+    const placement = () =>
+      invokeMock.mock.calls.filter(([cmd]) => cmd.startsWith('navegador_set_'))
+    await waitFor(() =>
+      expect(placement()).toEqual([
+        ['navegador_set_visible', { visible: false }],
+        ['navegador_set_bounds', { x: 80, y: 90, width: 1100, height: 720 }],
+        ['navegador_set_visible', { visible: true }],
+        ['navegador_set_visible', { visible: false }],
+      ])
+    )
+    expect(commands()).not.toContainEqual(
+      expect.stringMatching(/^navegador_(open|new_tab|navigate|reload|close_tab|close)$/)
+    )
+    expect(get(webPeek)).toBeNull()
   })
 })

@@ -355,7 +355,7 @@ Les cartes affichent des décomptes résumés. Quand vous ouvrez une collection,
 
 ### 4.2. Importer des fichiers
 
-Dans une collection, cliquez sur **Importer un document** ou faites glisser les fichiers sur elle. Vous pouvez sélectionner plusieurs fichiers.
+Dans une collection, cliquez sur **Importer → Importer des documents** ou faites glisser les fichiers sur elle. Vous pouvez sélectionner plusieurs fichiers.
 
 | Type | Extensions pouvant être importées |
 |---|---|
@@ -374,7 +374,7 @@ Pendant l’importation, **Résumé de l’importation** indique quel fichier es
 <a id="internet-archive"></a>
 ### 4.3. Importer depuis Internet Archive
 
-Vous pouvez récupérer des PDF et des images publics d’[archive.org](https://archive.org) sans les télécharger à la main. Ouvrez la boîte de dialogue depuis **Accueil → Importer → Depuis Internet Archive** ou, dans une collection, avec le bouton **Importer depuis Internet Archive** à côté d’**Importer un document**. La boîte de dialogue occupe presque toute la fenêtre : à gauche, les **Résultats** ; à droite, la **Notice sélectionnée** avec ses **Fichiers**.
+Vous pouvez récupérer des PDF et des images publics d’[archive.org](https://archive.org) sans les télécharger à la main. Ouvrez la boîte de dialogue depuis **Accueil → Importer → Depuis Internet Archive** ou, dans une collection, depuis **Importer → Importer depuis Internet Archive**. La boîte de dialogue occupe presque toute la fenêtre : à gauche, les **Résultats** ; à droite, la **Notice sélectionnée** avec ses **Fichiers**.
 
 1. Dans **Découverte**, choisissez comment trouver le matériel :
    - **Recherche :** remplissez **Texte libre**, **Titre**, **Auteur** ou les années **De l’année** / **À l’année** et cliquez sur **Rechercher dans l’archive**. **Résultats par page** modifie le nombre de résultats affichés à la fois ; **Précédent** et **Suivant** parcourent les pages.
@@ -418,10 +418,12 @@ Dans la collection, **Rechercher des documents...** interroge les noms, les donn
 
 ### 4.6. Exporter une collection
 
+Ouvrez **Exporter** à côté du champ de recherche de documents. **Exporter vers EntropIA Web** envoie la collection directement sur votre compte.
+
 La collection propose deux téléchargements :
 
 - **Télécharger le texte de la collection** réunit dans un seul fichier le texte extrait de tous ses documents, dans l’ordre : **Texte (.txt)**, **Markdown (.md)**, **PDF (.pdf)**, **Word (.docx)** ou **CSV (.csv)**. Les pages avec le texte natif du PDF sont marquées **(texte PDF natif)** ; dans le CSV, chaque ligne comporte **document**, **fichier**, **origine** (`ocr` ou `natif`) et **texte**. Si aucun document n’a de texte, un avis s’affiche et rien n’est téléchargé. À la fin, un avis confirme le chemin exact où le fichier a été enregistré (**Texte de la collection enregistré dans …**). Cela sert à lire, à partager ou à transférer le corpus vers un autre outil d’analyse.
-- **Exporter en JSON** enregistre les données de la collection et de ses documents, textes et analyses, mais n’inclut pas les PDF, images ou fichiers audio d’origine.
+- **Télécharger un fichier pour EntropIA Web** enregistre les données de la collection, les textes et les analyses. Vous pouvez inclure les images et les PDF, mais pas les fichiers audio. Importez ensuite le fichier sur <https://hlab.com.ar/investigacion/importar-entropia>.
 
 Aucun des deux ne permet de reconstruire la collection dans EntropIA. Pour tout conserver, fichiers compris, utilisez les [sauvegardes](#copias-de-seguridad).
 
@@ -1721,7 +1723,8 @@ Choisissez le format selon ce que vous voulez conserver. Les boutons d’exporta
 | Depuis | Action/format | Ce qu’il conserve ou ce qu’il faut savoir |
 |---|---|---|
 | Collection | **Télécharger le texte de la collection** : TXT, Markdown, PDF, Word ou CSV. | Tout le texte extrait de la collection dans un seul fichier, document par document, en signalant le texte natif. |
-| Collection | **Exporter en JSON** | Enregistre les données de la collection, mais n’inclut pas les PDF, images ni fichiers audio originaux. Vous ne pouvez pas l’utiliser pour reconstruire la collection. |
+| Collection | **Exporter vers EntropIA Web** | Envoie la collection directement sur votre compte. |
+| Collection | **Télécharger un fichier pour EntropIA Web** | Enregistrez le fichier et importez-le dans EntropIA Web. Vous pouvez inclure les images et les PDF, mais pas les fichiers audio. Vous ne pouvez pas l’utiliser pour reconstruire la collection. |
 | Document → **Texte extrait au-dessus de la visionneuse**, pour les PDF/images | **Copier** et **Télécharger** en Markdown, PDF ou Word (`.docx`). | Texte OCR de la page sélectionnée. La transcription audio n’a pas ce menu ; copiez son champ modifiable à la main. |
 | Chat de recherche | Télécharger la conversation en PDF depuis l’historique. | Enregistre dans Téléchargements les questions, les réponses et les titres des sources, pas les fichiers originaux. |
 | Enquête | Télécharger en Markdown, HTML ou Word (`.docx`). | Enregistre le rapport et les sources disponibles ; il n’y a pas d’option PDF sur cet écran. |
@@ -1988,7 +1991,7 @@ Avant de demander de l’aide, notez le nom de l’écran, l’étape, le messag
 
 > **Attention**
 >
-> Supprimer une collection ou un document peut effacer ses données et les fichiers associés. Si vous supprimez une page ou un fichier cité, le passage enregistré peut ne plus ouvrir la source. Le fichier JSON de la collection n’inclut pas les documents originaux et ne permet pas de la reconstruire ; seule une sauvegarde faite avant la suppression permet de la récupérer.
+> Supprimer une collection ou un document peut effacer ses données et les fichiers associés. Si vous supprimez une page ou un fichier cité, le passage enregistré peut ne plus ouvrir la source. Le fichier JSON de la collection ne permet pas de la reconstruire ; seule une sauvegarde faite avant la suppression permet de la récupérer.
 
 > **Attention**
 >

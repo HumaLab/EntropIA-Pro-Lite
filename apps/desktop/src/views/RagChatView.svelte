@@ -1723,6 +1723,10 @@
     font-variant-numeric: tabular-nums;
   }
 
+  .chat-composer__actions :global(.composer-controls) {
+    flex-wrap: nowrap;
+  }
+
   /* The scope row and the composer share one hairline: the row sits inside the
      same band as the input it configures. */
   .rag-chat__composer-area {
