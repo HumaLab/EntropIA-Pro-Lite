@@ -462,7 +462,9 @@ Cada pestaña tiene su propia ruta, encima del contenido. Desde ahí podés usar
 
 ### 5.2. Visor de PDF e imágenes
 
-En la pestaña **Documento**, usá las herramientas disponibles según el tipo de página o archivo:
+En la pestaña **Documento**, usá el primer botón de la barra para ubicarla arriba del visor o en el lateral. EntropIA recuerda la posición al cambiar de documento y al volver a abrir la aplicación. La barra ocupa como máximo dos filas o dos columnas. Si no ves todas las herramientas, desplazate con la rueda sobre la barra o usá las flechas del teclado una vez que tenga el foco.
+
+Las herramientas disponibles dependen del tipo de página o archivo:
 
 - **Mover imagen (mano):** desplazar la vista.
 - **Acercar** y **Alejar:** cambiar el zoom del visor.
@@ -471,11 +473,17 @@ En la pestaña **Documento**, usá las herramientas disponibles según el tipo d
 - **Recortar a la selección:** recortar la zona seleccionada.
 - **Borrar región (relleno blanco):** cubrir con blanco la zona elegida.
 - **Rotar 90° a la izquierda/derecha** y **Rotación fina**: orientar la página con el giro deseado.
+- **Preprocesar:** corregir la inclinación de la página y, si están disponibles los modelos correspondientes, la orientación y la perspectiva.
+- **Aplanar:** corregir la curvatura del papel, por ejemplo, junto al lomo de un libro. Requiere el modelo UVDoc.
 - **Duplicar página:** crear una copia de la imagen o del PDF antes de continuar una edición.
 - **Deshacer última edición** y **Rehacer última edición:** recorrer cambios recientes del visor.
 - **Eliminar anotación seleccionada:** quitar la anotación marcada.
 
-Las anotaciones se guardan con el documento. Para conservar una versión sin cambios, duplicá la página o archivo antes de recortarlo o modificarlo. Estas herramientas no corrigen errores del texto reconocido; revisalo por separado en **Texto**.
+Las anotaciones se guardan con el documento. Si querés conservar una copia aparte antes de recortar o modificar la página, usá **Duplicar página**.
+
+**En un PDF**, podés usar **Preprocesar** y **Aplanar** cuando la página actual se puede editar por separado. Si confirmás y la página cambia, EntropIA guarda una versión en el mismo documento. El original se conserva y podés usar **Deshacer** para volver a la versión anterior.
+
+En la nueva versión, la página se convierte en una imagen y el texto nativo deja de ser seleccionable. Las anotaciones y el OCR previo se conservan, pero pueden quedar desalineados. Revisá las marcas en el visor y el texto reconocido en **Texto**.
 
 ### 5.3. Reproductor de audio
 

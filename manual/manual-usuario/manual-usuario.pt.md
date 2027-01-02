@@ -462,7 +462,9 @@ Cada aba tem seu próprio caminho, acima do conteúdo. A partir dele você pode 
 
 ### 5.2. Visualizador de PDF e imagens
 
-Na aba **Documento**, use as ferramentas disponíveis conforme o tipo de página ou arquivo:
+Na aba **Documento**, use o primeiro botão da barra para posicioná-la no topo ou na lateral do visualizador. O EntropIA mantém a posição ao trocar de documento ou reiniciar o aplicativo. A barra ocupa no máximo duas linhas ou duas colunas. Para acessar as ferramentas ocultas, use a roda do mouse sobre a barra ou coloque o foco nela e use as setas do teclado.
+
+As ferramentas disponíveis dependem do tipo de página ou arquivo:
 
 - **Mover imagem (ferramenta mão):** deslocar a visualização.
 - **Aumentar zoom** e **Diminuir zoom:** mudar o zoom do visualizador.
@@ -471,11 +473,17 @@ Na aba **Documento**, use as ferramentas disponíveis conforme o tipo de página
 - **Recortar para a seleção:** recortar a área selecionada.
 - **Apagar região (preenchimento branco):** cobrir de branco a área escolhida.
 - **Girar 90° à esquerda/direita** e **Rotação fina**: orientar a página com o giro desejado.
+- **Pré-processar:** corrigir a inclinação da página e, com os modelos correspondentes, a orientação e a perspectiva.
+- **Descurvar:** corrigir a curvatura do papel, por exemplo, perto da lombada de um livro. Requer o modelo UVDoc.
 - **Duplicar página:** criar uma cópia da imagem ou do PDF antes de continuar uma edição.
 - **Desfazer última edição** e **Refazer última edição:** percorrer as alterações recentes do visualizador.
 - **Excluir anotação selecionada:** remover a anotação marcada.
 
-As anotações são salvas com o documento. Para manter uma versão sem alterações, duplique a página ou o arquivo antes de recortá-lo ou modificá-lo. Essas ferramentas não corrigem erros do texto reconhecido; revise-o separadamente em **Texto**.
+As anotações são salvas com o documento. Use **Duplicar página** se quiser uma cópia separada antes de editar.
+
+**Em PDFs**, você pode usar **Pré-processar** e **Descurvar** quando a página atual puder ser editada separadamente. Se você confirmar e a página mudar, o EntropIA salva uma nova versão no mesmo documento. O original é preservado. Use **Desfazer** para voltar à versão anterior.
+
+Na nova versão, a página vira uma imagem e o texto nativo deixa de ser selecionável. As anotações e o OCR anterior são preservados, mas podem ficar desalinhados. Confira as marcas no visualizador e o texto reconhecido em **Texto**.
 
 ### 5.3. Reprodutor de áudio
 
