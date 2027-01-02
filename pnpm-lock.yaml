@@ -141,8 +141,8 @@ importers:
         specifier: ^5.3.1
         version: 5.3.1
       '@fontsource-variable/source-code-pro':
-        specifier: ^5.3.2
-        version: 5.3.2
+        specifier: ^6.0.0
+        version: 6.0.0
       '@fontsource-variable/source-sans-3':
         specifier: ^5.3.2
         version: 5.3.2
@@ -497,8 +497,8 @@ packages:
   '@fontsource-variable/noto-serif@5.3.1':
     resolution: {integrity: sha512-huxuz7yZHMGGKTV+DYNnjQ5u8cVUXjh69GaIvQJiPUQiCNKnA5KS5wnaYd5UPJDAwf28AgNNWAOqPq8uem5jVg==}
 
-  '@fontsource-variable/source-code-pro@5.3.2':
-    resolution: {integrity: sha512-d5aBcYiBCGDznB0+IHHCr21nhSBNM21BlhP4oD4Bu1h9TotB2Cwma4YYC3kKp8tAZXh/siMZ/sseOBvTOGMBAQ==}
+  '@fontsource-variable/source-code-pro@6.0.0':
+    resolution: {integrity: sha512-cgTRsX0zeWuhCW560hUPNC5bhF9FowcB1ZG7RMKCLzZQvo+52Hy3/fRiQggQbKH9EGQBwl1Lj4nPnMXXtZBnZQ==}
 
   '@fontsource-variable/source-sans-3@5.3.2':
     resolution: {integrity: sha512-G1t3yt64PlbNXspYNxXe3chh/cv6K1gTOmV36MCaDkmfTyNOaUB7Aqhs/ceUlOxIDvn1rOpwV2eViE/ke+F+Gw==}
@@ -2670,7 +2670,7 @@ snapshots:
 
   '@fontsource-variable/noto-serif@5.3.1': {}
 
-  '@fontsource-variable/source-code-pro@5.3.2': {}
+  '@fontsource-variable/source-code-pro@6.0.0': {}
 
   '@fontsource-variable/source-sans-3@5.3.2': {}
 
