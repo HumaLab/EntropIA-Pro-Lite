@@ -84,9 +84,10 @@ fn typed(input: &str) -> Result<tauri::Url, String> {
 }
 
 /// Show the browser at the given rectangle (logical pixels, relative to the
-/// window) and load `url` in its active tab, making the first tab when there is
-/// none. Reuses the browser when one is already open.
+/// window) and load `url` in the active tab or a new one if the requested
+/// mode differs. Omitted private means normal.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn navegador_open(
     app: AppHandle,
     db: State<'_, AppDbState>,
@@ -95,12 +96,13 @@ pub async fn navegador_open(
     y: f64,
     width: f64,
     height: f64,
+    private: Option<bool>,
 ) -> Result<BrowserState, String> {
     let url = typed(&url)?;
     let bounds = bounds::sanitize(x, y, width, height)?;
     // The first download can come before the view asks for the folder.
     viewer::set_download_dir(&app, chosen_folder(&db).await);
-    viewer::open(&app, url, bounds)
+    viewer::open(&app, url, bounds, private.unwrap_or_default())
 }
 
 /// Capture the active page as the thumbnail of its site, when that site is
@@ -215,8 +217,11 @@ pub async fn navegador_reload(app: AppHandle, tab: u32) -> Result<(), String> {
 /// A new blank tab in the foreground. Refused when the browser has the maximum
 /// number of tabs.
 #[tauri::command]
-pub async fn navegador_new_tab(app: AppHandle) -> Result<BrowserState, String> {
-    viewer::new_tab(&app)
+pub async fn navegador_new_tab(
+    app: AppHandle,
+    private: Option<bool>,
+) -> Result<BrowserState, String> {
+    viewer::new_tab(&app, private.unwrap_or_default())
 }
 
 /// Bring `tab` to the front; the others stay alive and hidden.

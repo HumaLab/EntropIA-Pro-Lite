@@ -17,6 +17,7 @@ pub mod capture_files;
 pub mod commands;
 #[allow(dead_code)]
 pub mod download;
+pub(crate) mod profile;
 // Naming and limits of the popup windows the viewer opens.
 #[allow(dead_code)]
 pub mod popup;
