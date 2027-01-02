@@ -1370,6 +1370,13 @@ export const pt: PartialDictionary = {
   'item.toolbar.erase': 'Apagar região (preenchimento branco)',
   'item.toolbar.rotateLeft': 'Girar 90° à esquerda',
   'item.toolbar.rotateRight': 'Girar 90° à direita',
+  'item.toolbar.toolbarHorizontal': 'Mover a barra para o topo',
+  'item.toolbar.toolbarVertical': 'Mover a barra para a lateral',
+  'item.pdfProcessing.confirm': 'Criar versão',
+  'item.pdfProcessing.warning':
+    'Na nova versão do PDF, a página atual será convertida em imagem e o texto nativo deixará de ser selecionável. O original será mantido e você poderá desfazer a alteração. O texto do OCR e as anotações serão preservados, mas poderão ficar desalinhados.',
+  'item.process.pdf_preprocess': 'Pré-processamento de página PDF',
+  'item.process.pdf_unwarp': 'Correção de curvatura de página PDF',
   'item.toolbar.preprocess': 'Pré-processar',
   'item.toolbar.unwarp': 'Descurvar',
   'item.preprocess.alreadyUpright': 'A imagem já estava reta',

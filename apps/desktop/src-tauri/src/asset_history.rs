@@ -331,8 +331,10 @@ fn renderer_tool(process: &str) -> Option<&'static str> {
         "image_crop" | "image_erase" | "image_rotate" | "image_rotate_fine" => {
             Some("EntropIA image_edit (crate image)")
         }
-        "image_preprocess" => Some("EntropIA preprocess (PP-LCNet orientation + deskew)"),
-        "image_unwarp" => Some("EntropIA UVDoc (MNN)"),
+        "image_preprocess" | "pdf_preprocess" => {
+            Some("EntropIA preprocess (PP-LCNet orientation + deskew)")
+        }
+        "image_unwarp" | "pdf_unwarp" => Some("EntropIA UVDoc (MNN)"),
         "pdf_crop" | "pdf_erase" | "pdf_rotate" => Some("EntropIA edit_pdf (pdfium + lopdf)"),
         "image_undo" | "image_redo" => Some("EntropIA historial de edición"),
         "image_use_version" => Some("EntropIA versiones de la imagen"),
@@ -638,6 +640,15 @@ mod tests {
             ..report
         };
         assert!(build_renderer_event(&bad_params, None, None).is_err());
+    }
+
+    #[test]
+    fn pdf_edit_processing_is_allowlisted_for_renderer_history() {
+        assert_eq!(
+            renderer_tool("pdf_preprocess"),
+            Some("EntropIA preprocess (PP-LCNet orientation + deskew)")
+        );
+        assert_eq!(renderer_tool("pdf_unwarp"), Some("EntropIA UVDoc (MNN)"));
     }
 
     #[test]

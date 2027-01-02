@@ -1,6 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte'
   import type { PDFDocumentLoadingTask, PDFDocumentProxy, RenderTask } from 'pdfjs-dist'
+  import { toolbarOrientation } from '../../lib/viewer-toolbar'
   import AnnotationToolbar, {
     type MarkupToolbarSection,
   } from '../AnnotationToolbar/AnnotationToolbar.svelte'
@@ -331,20 +332,21 @@
   const PDF_WIDTH_FIT_MAX_SCALE = 1.6
   /** Air between the toolbar and a width-fitted page. */
   const PDF_TOOLBAR_CLEARANCE_PX = 16
-  let toolbarAnchorEl: HTMLDivElement | undefined = $state()
-  /** Width of the toolbar the anchor holds: one column or two. */
+  let toolbarEl = $state<HTMLElement>()
+  const horizontalToolbar = $derived($toolbarOrientation === 'horizontal')
   let toolbarWidth = $state(0)
+  let toolbarHeight = $state(0)
   const pdfGutter = $derived(
-    Math.max(PDF_TOOLBAR_GUTTER_PX, toolbarWidth + PDF_TOOLBAR_CLEARANCE_PX)
+    horizontalToolbar ? 0 : Math.max(PDF_TOOLBAR_GUTTER_PX, toolbarWidth + PDF_TOOLBAR_CLEARANCE_PX)
   )
 
   $effect(() => {
-    const toolbar = toolbarAnchorEl?.querySelector<HTMLElement>(
-      '[data-testid="annotation-toolbar"]'
-    )
-    if (pdfFit !== 'width' || !toolbar) return
+    const toolbar = toolbarEl
+    if (!toolbar) return
     const measure = () => {
-      toolbarWidth = toolbar.getBoundingClientRect().width
+      const rect = toolbar.getBoundingClientRect()
+      toolbarWidth = rect.width
+      toolbarHeight = rect.height
     }
     measure()
     const observer = new ResizeObserver(measure)
@@ -461,9 +463,12 @@
 
   // ── Derived geometry ──────────────────────────────────────────────
   // fitScale: the scale that makes the image fit inside the container
+  const imageAvailableHeight = $derived(
+    horizontalToolbar ? Math.max(1, containerH - toolbarHeight) : containerH
+  )
   const fitScale = $derived(
     naturalW > 0 && naturalH > 0 && containerW > 0 && containerH > 0
-      ? Math.min(containerW / naturalW, containerH / naturalH)
+      ? Math.min(containerW / naturalW, imageAvailableHeight / naturalH)
       : 1
   )
 
@@ -1502,8 +1507,14 @@
   bind:this={containerEl}
 >
   {#if type === 'image' || type === 'pdf'}
-    <div class="document-viewer__toolbar-anchor" bind:this={toolbarAnchorEl}>
+    <div
+      class={[
+        'document-viewer__toolbar-anchor',
+        { 'document-viewer__toolbar-anchor--top': horizontalToolbar },
+      ]}
+    >
       <AnnotationToolbar
+        bind:toolbarEl
         {readOnly}
         tool={annotationTool}
         {editTool}
@@ -1525,9 +1536,9 @@
         {canFineRotateRight}
         onFineRotate={adjustFineRotation}
         onFineRotateCommit={commitFineRotation}
-        onPreprocess={type === 'image' ? onPreprocess : undefined}
+        {onPreprocess}
         {preprocessDisabled}
-        onUnwarp={type === 'image' ? onUnwarp : undefined}
+        {onUnwarp}
         {unwarping}
         {onUndo}
         {onRedo}
@@ -2169,6 +2180,13 @@
     padding: 0 var(--space-2) 0 0;
   }
 
+  .document-viewer__toolbar-anchor--top {
+    height: auto;
+    flex: none;
+    padding: 0;
+    justify-content: safe center;
+  }
+
   /* El centrado horizontal lo resuelve el scroller con alineación `safe`. El
      vertical va con `margin-block: auto`, que absorbe solo espacio libre
      positivo: la barra de herramientas queda arriba y, al desbordar, el margen
@@ -2259,6 +2277,13 @@
   .document-viewer__pdf-stage {
     position: relative;
     flex: 0 0 auto;
+  }
+
+  /* Like the image stage, absorb only spare space. At high zoom the
+     margins collapse to zero so the top and left edges stay reachable. */
+  .document-viewer__canvas-container:not(.document-viewer__canvas-container--centered)
+    .document-viewer__pdf-stage {
+    margin: auto;
   }
 
   .document-viewer__pdf-edit-overlay {

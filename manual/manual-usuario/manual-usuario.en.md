@@ -472,7 +472,9 @@ Each tab has its own route, above the content. From there you can use **← Back
 
 ### 5.2. PDF and image viewer
 
-In the **Document** tab, use the tools available for the page or file type:
+In the **Document** tab, use the first toolbar button to move the toolbar to the top or side of the viewer. EntropIA remembers the position across documents and restarts. The toolbar uses at most two rows or two columns. To reach hidden tools, scroll over the toolbar or focus it and use the arrow keys.
+
+Available tools depend on the page or file type:
 
 - **Pan image (hand tool):** move the view.
 - **Zoom in** and **Zoom out:** change the viewer zoom.
@@ -481,11 +483,17 @@ In the **Document** tab, use the tools available for the page or file type:
 - **Crop to selection:** crop to the selected area.
 - **Erase region (white fill):** cover the chosen area with white.
 - **Rotate 90° left/right** and **Fine rotation**: orient the page by the desired angle.
+- **Preprocess:** straighten a tilted page and, with the corresponding models, correct orientation and perspective.
+- **Unwarp:** correct curved pages, for example near a book’s spine. Requires the UVDoc model.
 - **Duplicate page:** make a copy of the image or PDF before continuing an edit.
 - **Undo last edit** and **Redo last edit:** step through recent viewer changes.
 - **Delete selected annotation:** remove the selected annotation.
 
-Annotations are saved with the document. To keep an unchanged version, duplicate the page or file before cropping or modifying it. These tools do not fix errors in the recognised text; review it separately in **Text**.
+Annotations are saved with the document. Use **Duplicate page** if you want a separate copy before editing.
+
+**For PDFs**, you can use **Preprocess** and **Unwarp** if the current page can be edited separately. If you confirm and the page changes, EntropIA saves a new version in the same document. The original is preserved. Use **Undo** to return to the previous version.
+
+The new version turns the page into an image, so native text is no longer selectable. Existing annotations and OCR are preserved but may no longer line up. Check marks in the viewer and recognised text in **Text**.
 
 ### 5.3. Audio player
 

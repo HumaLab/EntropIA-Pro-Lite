@@ -116,6 +116,7 @@
     "allow-writing-apply-retention",
     "allow-extract-text",
     "allow-crop-pdf",
+    "allow-process-pdf-page",
     "allow-edit-pdf",
     "allow-test-glm-ocr-connection",
     "allow-glm-ocr-local-info",

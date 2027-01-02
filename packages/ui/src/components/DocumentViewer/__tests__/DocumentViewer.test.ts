@@ -451,47 +451,35 @@ describe('DocumentViewer', () => {
       expect(screen.getByRole('button', { name: 'Unwarp' })).toBeDisabled()
     })
 
-    it('never offers the unwarp action for a PDF or without a handler', () => {
-      const { unmount } = render(DocumentViewer, {
-        props: {
-          path: '/path/to/document.pdf',
-          type: 'pdf',
-          assetUrl: 'asset://localhost/path/to/document.pdf',
-          onUnwarp: vi.fn(),
-        },
-      })
-      expect(screen.queryByRole('button', { name: 'Unwarp' })).not.toBeInTheDocument()
-      unmount()
-
-      render(DocumentViewer, {
-        props: {
-          path: '/path/to/image.jpg',
-          type: 'image',
-          assetUrl: 'asset://localhost/path/to/image.jpg',
-        },
-      })
-      expect(screen.queryByRole('button', { name: 'Unwarp' })).not.toBeInTheDocument()
+    it('runs both opt-in PDF actions and respects busy and read-only states', async () => {
+      const props = {
+        path: '/path/to/document.pdf',
+        type: 'pdf' as const,
+        assetUrl: 'asset://localhost/path/to/document.pdf',
+        onPreprocess: vi.fn(),
+        onUnwarp: vi.fn(),
+        annotationToolbarLabels: { preprocess: 'Preprocess page', unwarp: 'Unwarp page' },
+      }
+      const { rerender } = render(DocumentViewer, { props })
+      const preprocess = screen.getByRole('button', { name: 'Preprocess page' })
+      const unwarp = screen.getByRole('button', { name: 'Unwarp page' })
+      await fireEvent.click(preprocess)
+      await fireEvent.click(unwarp)
+      expect(props.onPreprocess).toHaveBeenCalledOnce()
+      expect(props.onUnwarp).toHaveBeenCalledOnce()
+      await rerender({ ...props, preprocessDisabled: true, unwarping: true })
+      expect(preprocess).toBeDisabled()
+      expect(unwarp).toBeDisabled()
+      await rerender({ ...props, readOnly: true })
+      expect(preprocess).not.toBeInTheDocument()
+      expect(unwarp).not.toBeInTheDocument()
     })
 
-    it('never offers the preprocess action for a PDF or without a handler', () => {
-      const { unmount } = render(DocumentViewer, {
-        props: {
-          path: '/path/to/document.pdf',
-          type: 'pdf',
-          assetUrl: 'asset://localhost/path/to/document.pdf',
-          onPreprocess: vi.fn(),
-        },
-      })
-      expect(screen.queryByRole('button', { name: 'Preprocess image' })).not.toBeInTheDocument()
-      unmount()
-
+    it.each(['image', 'pdf'] as const)('omits unsupported actions for %s', (type) => {
       render(DocumentViewer, {
-        props: {
-          path: '/path/to/image.jpg',
-          type: 'image',
-          assetUrl: 'asset://localhost/path/to/image.jpg',
-        },
+        props: { path: '/document', type, assetUrl: 'asset://localhost/document' },
       })
+      expect(screen.queryByRole('button', { name: 'Unwarp image' })).not.toBeInTheDocument()
       expect(screen.queryByRole('button', { name: 'Preprocess image' })).not.toBeInTheDocument()
     })
 
@@ -1335,6 +1323,60 @@ describe('DocumentViewer', () => {
       expect(screen.queryByTestId('toolbar-fine-rotation-info')).not.toBeInTheDocument()
     })
 
+    it('bounds both orientations with all actions and remembers the position across documents', async () => {
+      const key = 'entropia.viewer.toolbarOrientation'
+      localStorage.setItem(key, 'invalid')
+      const props = {
+        type: 'image' as const,
+        path: '/image.jpg',
+        assetUrl: 'asset://localhost/image.jpg',
+        onPreprocess: vi.fn(),
+        onUnwarp: vi.fn(),
+        annotationToolbarLabels: {
+          toolbarHorizontal: 'Move above',
+          toolbarVertical: 'Move beside',
+        },
+      }
+      const view = render(DocumentViewer, { props })
+      try {
+        const toolbar = screen.getByRole('toolbar')
+        const container = toolbar.closest('.document-viewer') as HTMLElement
+        setupContainer(container, 120, 110)
+        await triggerResizeObservers(container)
+        expect(toolbar).toHaveAttribute('aria-orientation', 'vertical')
+        expect(toolbar.style.gridTemplateColumns).toBe('repeat(2,max-content)')
+        expect(toolbar.style.gridTemplateRows).toBe('repeat(12,max-content)')
+        const toggle = screen.getByRole('button', { name: 'Move above' })
+        toggle.focus()
+        await fireEvent.click(toggle)
+        expect(toggle).toHaveFocus()
+        expect(toolbar).toHaveAttribute('aria-orientation', 'horizontal')
+        expect(toolbar.style.gridTemplateRows).toBe('repeat(2,max-content)')
+        expect(toolbar.style.gridTemplateColumns).toBe('repeat(12,max-content)')
+        expect(localStorage.getItem(key)).toBe('horizontal')
+        Object.defineProperty(toolbar, 'scrollWidth', { value: 420 })
+        await fireEvent.wheel(toolbar, { deltaY: 80 })
+        expect(toolbar.scrollLeft).toBe(80)
+        await fireEvent.keyDown(toggle, { key: 'End' })
+        const collapse = screen.getByRole('button', { name: 'Collapse annotation toolbar' })
+        expect(collapse).toHaveFocus()
+        await fireEvent.keyDown(collapse, { key: 'Home' })
+        expect(toggle).toHaveFocus()
+        await fireEvent.keyDown(toggle, { key: 'ArrowRight' })
+        expect(screen.getByRole('button', { name: 'Duplicate page' })).toHaveFocus()
+        setupContainer(container, 1200, 110)
+        await triggerResizeObservers(container)
+        expect(toolbar.style.gridTemplateRows).toBe('repeat(1,max-content)')
+        view.unmount()
+        render(DocumentViewer, { props: { ...props, path: '/another.jpg' } })
+        expect(screen.getByRole('toolbar')).toHaveAttribute('aria-orientation', 'horizontal')
+        await fireEvent.click(screen.getByRole('button', { name: 'Move beside' }))
+        expect(localStorage.getItem(key)).toBe('vertical')
+      } finally {
+        localStorage.removeItem(key)
+      }
+    })
+
     it('scales the vertical toolbar before switching cleanly to two columns', async () => {
       render(DocumentViewer, {
         props: {
@@ -1860,6 +1902,15 @@ describe('DocumentViewer', () => {
         const canvas = screen.getByTestId('pdf-canvas') as HTMLCanvasElement
         expect(canvas.width).toBe(806)
       })
+      await fireEvent.click(screen.getByRole('button', { name: 'Move toolbar to top' }))
+      try {
+        await waitFor(() => {
+          expect((screen.getByTestId('pdf-canvas') as HTMLCanvasElement).width).toBe(1000)
+        })
+      } finally {
+        await fireEvent.click(screen.getByRole('button', { name: 'Move toolbar to side' }))
+        localStorage.removeItem('entropia.viewer.toolbarOrientation')
+      }
       getContext.mockRestore()
     })
 
@@ -1888,7 +1939,10 @@ describe('DocumentViewer', () => {
       getContext.mockRestore()
     })
 
-    it('keeps the whole-page fit and left alignment without pdfFit', () => {
+    it('centers a fitted PDF without changing the width-fit reader or clipping zoom overflow', () => {
+      expect(documentViewerSource).toMatch(
+        /\.document-viewer__canvas-container:not\(\.document-viewer__canvas-container--centered\)\s+\.document-viewer__pdf-stage\s*\{[^}]*margin: auto;/s
+      )
       render(DocumentViewer, {
         props: { path: '/p.pdf', type: 'pdf', assetUrl: 'asset://localhost/p.pdf' },
       })

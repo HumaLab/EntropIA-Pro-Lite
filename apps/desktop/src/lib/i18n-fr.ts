@@ -1393,6 +1393,13 @@ export const fr: PartialDictionary = {
   'item.toolbar.erase': 'Effacer la zone (remplissage blanc)',
   'item.toolbar.rotateLeft': 'Pivoter de 90° vers la gauche',
   'item.toolbar.rotateRight': 'Pivoter de 90° vers la droite',
+  'item.toolbar.toolbarHorizontal': 'Déplacer la barre en haut',
+  'item.toolbar.toolbarVertical': 'Déplacer la barre sur le côté',
+  'item.pdfProcessing.confirm': 'Créer une version',
+  'item.pdfProcessing.warning':
+    'Dans la nouvelle version du PDF, la page actuelle sera convertie en image et le texte natif ne sera plus sélectionnable. L’original sera conservé et vous pourrez annuler la modification. Le texte OCR et les annotations seront conservés, mais risquent d’être décalés.',
+  'item.process.pdf_preprocess': 'Prétraitement de page PDF',
+  'item.process.pdf_unwarp': 'Aplatissement de page PDF',
   'item.toolbar.preprocess': 'Prétraiter',
   'item.toolbar.unwarp': 'Aplanir',
   'item.preprocess.alreadyUpright': 'L’image était déjà droite',

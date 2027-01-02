@@ -2002,6 +2002,7 @@ pub fn run() {
             ocr::commands::extract_text,
             ocr::commands::crop_pdf,
             ocr::commands::edit_pdf,
+            ocr::commands::process_pdf_page,
             ocr::commands::test_glm_ocr_connection,
             ocr::commands::glm_ocr_local_info,
             ocr::commands::glm_ocr_download_models,

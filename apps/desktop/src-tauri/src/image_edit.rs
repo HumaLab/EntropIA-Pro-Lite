@@ -362,7 +362,7 @@ fn rotate_image_degrees_file(path: String, degrees: f32) -> Result<ImageEditResu
 }
 
 /// What `preprocess_image` did, as the viewer reads it.
-#[derive(Debug, serde::Serialize)]
+#[derive(Debug, Default, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PreprocessImageResult {
     /// The new versioned file; `None` when the image was already upright and
@@ -417,12 +417,16 @@ pub async fn unwarp_image(
     })
 }
 
-fn unwarp_image_file(path: String, model_path: Option<&Path>) -> Result<UnwarpImageResult, String> {
-    let started = std::time::Instant::now();
-    let model_path = model_path.ok_or_else(|| {
+pub(crate) fn require_uvdoc_model(model_path: Option<&Path>) -> Result<&Path, String> {
+    model_path.ok_or_else(|| {
         "El modelo UVDoc no está instalado. Descargalo desde Configuración antes de descurvar imágenes."
             .to_string()
-    })?;
+    })
+}
+
+fn unwarp_image_file(path: String, model_path: Option<&Path>) -> Result<UnwarpImageResult, String> {
+    let started = std::time::Instant::now();
+    let model_path = require_uvdoc_model(model_path)?;
     let image = decode_oriented(&path)?;
     let unwarped = crate::ocr::uvdoc::unwarp(&image, model_path)?;
     let new_path = next_version_path(&path, None);
@@ -480,14 +484,8 @@ fn preprocess_image_file(
 ) -> Result<PreprocessImageResult, String> {
     let started = std::time::Instant::now();
     let img = decode_oriented(&path)?;
-    let orientation_model =
-        orientation_model_path.and_then(crate::ocr::preprocess::DocOrientation::open);
-    let mut doc_quad_model = doc_quad_model_path.and_then(crate::ocr::doc_quad::DocQuadNet::open);
-    let (changed, report) = crate::ocr::preprocess::preprocess_with_models(
-        &img,
-        orientation_model.as_ref(),
-        doc_quad_model.as_mut(),
-    );
+    let (changed, mut report) =
+        preprocess_pixels(&img, orientation_model_path, doc_quad_model_path);
 
     // Nothing changed: no file, so the asset keeps pointing at the original.
     let new_path = match changed {
@@ -509,15 +507,35 @@ fn preprocess_image_file(
         }
     };
 
-    Ok(PreprocessImageResult {
-        path: new_path,
-        rotation_degrees: report.rotation_degrees,
-        orientation_confidence: report.orientation_confidence,
-        orientation_available: report.orientation_available,
-        skew_degrees: report.skew_degrees,
-        perspective_corrected: report.perspective_corrected,
-        elapsed_ms: started.elapsed().as_millis() as u64,
-    })
+    report.path = new_path;
+    report.elapsed_ms = started.elapsed().as_millis() as u64;
+    Ok(report)
+}
+
+pub(crate) fn preprocess_pixels(
+    img: &DynamicImage,
+    orientation_model_path: Option<&Path>,
+    doc_quad_model_path: Option<&Path>,
+) -> (Option<DynamicImage>, PreprocessImageResult) {
+    let orientation_model =
+        orientation_model_path.and_then(crate::ocr::preprocess::DocOrientation::open);
+    let mut doc_quad_model = doc_quad_model_path.and_then(crate::ocr::doc_quad::DocQuadNet::open);
+    let (changed, report) = crate::ocr::preprocess::preprocess_with_models(
+        img,
+        orientation_model.as_ref(),
+        doc_quad_model.as_mut(),
+    );
+    (
+        changed,
+        PreprocessImageResult {
+            rotation_degrees: report.rotation_degrees,
+            orientation_confidence: report.orientation_confidence,
+            orientation_available: report.orientation_available,
+            skew_degrees: report.skew_degrees,
+            perspective_corrected: report.perspective_corrected,
+            ..Default::default()
+        },
+    )
 }
 
 /// Fill a rectangular region of an image buffer with a solid colour.
@@ -887,6 +905,22 @@ mod tests {
             .collect();
         names.sort();
         names
+    }
+
+    #[test]
+    fn pdf_edit_pixels_deskew_without_models_and_skip_a_straight_viewport() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("viewport.png");
+        for degrees in [0.0, 2.5] {
+            write_text_page(&path, degrees);
+            let page = image::open(&path).unwrap();
+            let (changed, report) = preprocess_pixels(&page, None, None);
+            assert_eq!(changed.is_some(), degrees != 0.0);
+            assert!((report.skew_degrees + degrees).abs() <= 0.2);
+            assert!(!report.orientation_available);
+            assert_eq!(report.orientation_confidence, None);
+            assert_eq!(report.rotation_degrees, 0);
+        }
     }
 
     #[test]

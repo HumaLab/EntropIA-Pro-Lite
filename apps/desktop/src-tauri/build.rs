@@ -124,6 +124,7 @@ const APP_COMMANDS: &[&str] = &[
     "writing_apply_retention",
     "extract_text",
     "crop_pdf",
+    "process_pdf_page",
     "edit_pdf",
     "test_glm_ocr_connection",
     "glm_ocr_local_info",

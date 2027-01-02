@@ -153,12 +153,12 @@
     <button type="button" disabled={duplicateAssetDisabled} onclick={() => onDuplicateAsset()}>
       {annotationToolbarLabels.duplicateAsset ?? 'Duplicate page'}
     </button>
-    {#if onPreprocess && type === 'image'}
+    {#if onPreprocess}
       <button type="button" disabled={preprocessDisabled} onclick={() => onPreprocess()}>
         {annotationToolbarLabels.preprocess ?? 'Preprocess image'}
       </button>
     {/if}
-    {#if onUnwarp && type === 'image'}
+    {#if onUnwarp}
       <button type="button" disabled={unwarping} onclick={() => onUnwarp()}>
         {annotationToolbarLabels.unwarp ?? 'Unwarp image'}
       </button>

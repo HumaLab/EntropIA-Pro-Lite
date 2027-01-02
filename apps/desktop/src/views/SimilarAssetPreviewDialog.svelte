@@ -90,6 +90,8 @@
         labels={{ ...documentViewerLabels, imageAlt: assetTitle }}
         annotationToolbarLabels={{
           toolbarAriaLabel: translate('item.similarAssetPreview.viewerTools'),
+          toolbarHorizontal: translate('item.toolbar.toolbarHorizontal'),
+          toolbarVertical: translate('item.toolbar.toolbarVertical'),
         }}
       />
     </div>

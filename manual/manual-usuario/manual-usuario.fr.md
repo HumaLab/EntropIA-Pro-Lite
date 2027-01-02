@@ -470,7 +470,9 @@ Chaque onglet a son propre chemin, au-dessus du contenu. De là, vous pouvez uti
 
 ### 5.2. Visionneuse de PDF et d’images
 
-Dans l’onglet **Document**, utilisez les outils disponibles selon le type de page ou de fichier :
+Dans l’onglet **Document**, le premier bouton place la barre en haut ou sur le côté de la visionneuse. EntropIA mémorise sa position lorsque vous changez de document ou redémarrez l’application. La barre occupe au plus deux lignes ou deux colonnes. Pour accéder aux outils masqués, utilisez la molette sur la barre ou sélectionnez-la au clavier et utilisez les flèches.
+
+Les outils disponibles dépendent du type de page ou de fichier :
 
 - **Déplacer l’image (outil main) :** faire défiler la vue.
 - **Zoom avant** et **Zoom arrière :** modifier le zoom de la visionneuse.
@@ -479,11 +481,17 @@ Dans l’onglet **Document**, utilisez les outils disponibles selon le type de p
 - **Recadrer sur la sélection :** recadrer la zone sélectionnée.
 - **Effacer la zone (remplissage blanc) :** recouvrir de blanc la zone choisie.
 - **Pivoter de 90° vers la gauche/droite** et **Rotation fine** : orienter la page selon l’angle voulu.
+- **Prétraiter :** redresser une page inclinée et, avec les modèles correspondants, corriger l’orientation et la perspective.
+- **Aplanir :** corriger la courbure du papier, par exemple près de la reliure d’un livre. Nécessite le modèle UVDoc.
 - **Dupliquer la page :** créer une copie de l’image ou du PDF avant de poursuivre une modification.
 - **Annuler la dernière modification** et **Rétablir la dernière modification :** parcourir les changements récents de la visionneuse.
 - **Supprimer l’annotation sélectionnée :** retirer l’annotation marquée.
 
-Les annotations sont enregistrées avec le document. Pour conserver une version sans changements, dupliquez la page ou le fichier avant de le recadrer ou de le modifier. Ces outils ne corrigent pas les erreurs du texte reconnu ; relisez-le séparément dans **Texte**.
+Les annotations sont enregistrées avec le document. Utilisez **Dupliquer la page** si vous souhaitez une copie distincte avant toute modification.
+
+**Pour les PDF**, les outils **Prétraiter** et **Aplanir** sont disponibles si la page actuelle peut être modifiée séparément. Si vous confirmez et que la page change, EntropIA enregistre une nouvelle version dans le même document. L’original est conservé. Utilisez **Annuler** pour revenir à la version précédente.
+
+Dans la nouvelle version, la page devient une image et le texte natif n’est plus sélectionnable. Les annotations et les résultats de l’OCR sont conservés, mais peuvent être décalés. Vérifiez les marques dans la visionneuse et le texte reconnu dans **Texte**.
 
 ### 5.3. Lecteur audio
 

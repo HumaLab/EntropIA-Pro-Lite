@@ -2859,6 +2859,25 @@ pub fn edit_pdf_page_to_single_page_bytes(
     existing_erasures: &[NormalizedPdfRegion],
     edit: PdfPageEdit,
 ) -> Result<Vec<u8>, String> {
+    let (edited, points_per_pixel) = render_pdf_edit(
+        bytes,
+        page_index,
+        rotation_degrees,
+        existing_crop,
+        existing_erasures,
+        edit,
+    )?;
+    export_pdf_edit(&edited, points_per_pixel)
+}
+
+pub(super) fn render_pdf_edit(
+    bytes: &[u8],
+    page_index: usize,
+    rotation_degrees: f32,
+    existing_crop: Option<NormalizedPdfRegion>,
+    existing_erasures: &[NormalizedPdfRegion],
+    edit: PdfPageEdit,
+) -> Result<(DynamicImage, f32), String> {
     let (rendered, page_width_pt, page_height_pt) = {
         let pdfium = get_pdfium()?;
         let document = pdfium
@@ -2901,6 +2920,13 @@ pub fn edit_pdf_page_to_single_page_bytes(
     let points_per_pixel_x = page_width_pt / source_width as f32;
     let points_per_pixel_y = page_height_pt / source_height as f32;
     let points_per_pixel = (points_per_pixel_x + points_per_pixel_y) / 2.0;
+    Ok((DynamicImage::ImageRgba8(edited), points_per_pixel))
+}
+
+pub(super) fn export_pdf_edit(
+    edited: &DynamicImage,
+    points_per_pixel: f32,
+) -> Result<Vec<u8>, String> {
     let output_width = PdfPoints::new(edited.width() as f32 * points_per_pixel);
     let output_height = PdfPoints::new(edited.height() as f32 * points_per_pixel);
 
@@ -2917,7 +2943,7 @@ pub fn edit_pdf_page_to_single_page_bytes(
             .create_image_object(
                 PdfPoints::new(0.0),
                 PdfPoints::new(0.0),
-                &DynamicImage::ImageRgba8(edited),
+                edited,
                 Some(output_width),
                 Some(output_height),
             )
@@ -4341,6 +4367,92 @@ mod tests {
             "a portrait page stays portrait"
         );
         assert_eq!(image.width(), 400, "thumbnails stay 400px wide");
+    }
+
+    #[test]
+    fn pdf_edit_processing_rejects_multiple_pages_and_missing_uvdoc_without_writes() {
+        use crate::ocr::commands::{process_pdf_file, PdfProcessing};
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("page.pdf");
+        for (bytes, operation, error) in [
+            (two_page_pdf_bytes(), PdfProcessing::Preprocess(None, None), "PDF editing requires a single-page asset"),
+            (one_page_pdf_bytes(600, 400), PdfProcessing::Unwarp(None), "El modelo UVDoc no está instalado. Descargalo desde Configuración antes de descurvar imágenes."),
+        ] {
+            std::fs::write(&source, &bytes).unwrap();
+            assert_eq!(process_pdf_file(source.to_str().unwrap(), 0.0, None, &[], operation).unwrap_err(), error);
+            assert_eq!(std::fs::read(&source).unwrap(), bytes);
+            assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+        }
+    }
+
+    #[test]
+    fn pdf_edit_preprocess_versions_only_a_changed_viewport_at_source_scale() {
+        use crate::ocr::commands::{process_pdf_file, PdfProcessing};
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let bundled = ensure_pdfium_path_without_runtime_dir(Some(root));
+        if bundled.is_none() && !pdfium_loads() {
+            println!("pdfium native library not available — skipping round trip");
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("page.pdf");
+        let run = || {
+            process_pdf_file(
+                source.to_str().unwrap(),
+                0.0,
+                Some(NormalizedPdfRegion {
+                    x: 0.0,
+                    y: 0.0,
+                    width: 0.5,
+                    height: 1.0,
+                }),
+                &[NormalizedPdfRegion {
+                    x: 0.0,
+                    y: 0.0,
+                    width: 0.1,
+                    height: 1.0,
+                }],
+                PdfProcessing::Preprocess(None, None),
+            )
+            .unwrap()
+        };
+        std::fs::write(&source, one_page_pdf_bytes(600, 400)).unwrap();
+        let unchanged = serde_json::to_value(run()).unwrap();
+        assert!(unchanged["path"].is_null());
+        assert_eq!(unchanged["size"], 0);
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+
+        // A 0.04 rise per point tilts the baselines 2.29° counterclockwise.
+        // Separate words: deskew deliberately excludes full-width rules.
+        let mut content = String::from("1 0.04 0 1 0 0 cm\n");
+        for row in 1..25 {
+            let y = row as f32 * 0.36;
+            let mut x = 0.1;
+            for word in 0..24 {
+                let width = 0.16 + ((row + word * 3) % 7) as f32 * 0.05;
+                content.push_str(&format!("{x} {y} {width} 0.1 re f\n"));
+                x += width + 0.1;
+            }
+        }
+        let original = one_page_pdf("", Some(&content));
+        std::fs::write(&source, &original).unwrap();
+        let changed = serde_json::to_value(run()).unwrap();
+        let skew = changed["skewDegrees"].as_f64().unwrap();
+        assert!((skew - 2.29).abs() <= 0.2, "unexpected skew: {skew}");
+        assert_eq!(changed["orientationAvailable"], false);
+        let path = changed["path"].as_str().unwrap();
+        assert!(path.ends_with("page_v2.pdf"));
+        let output = std::fs::read(path).unwrap();
+        assert_eq!(changed["size"], output.len());
+        assert_eq!(std::fs::read(&source).unwrap(), original);
+        let (w, h) = media_box_size(&output);
+        assert!((5.0..5.6).contains(&w) && (10.0..10.4).contains(&h));
+        let page = image::load_from_memory(&render_pdf_page_to_image(&output, 0).unwrap())
+            .unwrap()
+            .to_rgb8();
+        let column_has_ink = |x| (0..page.height()).any(|y| page.get_pixel(x, y)[0] < 100);
+        assert!(!column_has_ink(page.width() / 10));
+        assert!(column_has_ink(page.width() / 2));
     }
 
     #[test]

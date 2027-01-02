@@ -669,6 +669,14 @@ async function findAssetPage(current: number, total: number) {
   return totalEl
 }
 
+it('centers the asset pager in its pane above the floating help button', () => {
+  const source = readFileSync(resolve(import.meta.dirname, 'ItemView.svelte'), 'utf-8')
+  expect(source).toMatch(/\.asset-pagination\s*\{[^}]*justify-content: center;/s)
+  expect(source).toMatch(
+    /:has\(\.help-bubble:not\(\.help-bubble--docked\)\)\)\s+\.asset-pagination\s*\{[^}]*padding-bottom:/s
+  )
+})
+
 describe('ItemView multi-asset navigation', () => {
   const multiPageAssets = [
     {
@@ -9475,9 +9483,10 @@ describe('ItemView image preprocessing', () => {
   function mockCommands({ status = modelReady, result = changed, download }: Commands = {}) {
     const defaultInvoke = invokeMock.getMockImplementation()
     invokeMock.mockImplementation(async (command: string, args?: unknown) => {
-      if (command === 'doc_orientation_model_status') return status
+      if (command === 'doc_orientation_model_status' || command === 'uvdoc_model_status')
+        return status
       if (command === 'download_doc_orientation_model') return download ? download() : null
-      if (command === 'preprocess_image') {
+      if (command === 'preprocess_image' || command === 'process_pdf_page') {
         return typeof result === 'function' ? result() : result
       }
       return defaultInvoke?.(command, args)
@@ -9495,17 +9504,148 @@ describe('ItemView image preprocessing', () => {
     await fireEvent.click(screen.getByRole('button', { name: /report image dimensions/i }))
   }
 
-  it('offers the action for an image and not for a PDF', async () => {
+  it('offers preprocessing for images', async () => {
     await renderImage()
     expect(preprocessButton()).toBeEnabled()
-    cleanup()
+  })
 
-    storeRef.current = createStore()
+  async function renderPdf(options: Parameters<typeof createStore>[0] = {}) {
+    storeRef.current = createStore(options)
     render(ItemView, { itemId: 'item-1', collectionId: 'col-1' })
     await screen.findByTestId('mock-document-viewer')
-    expect(screen.getByTestId('viewer-type')).toHaveTextContent('pdf')
-    expect(screen.queryByRole('button', { name: 'Preprocesar' })).not.toBeInTheDocument()
+  }
+
+  async function confirmPdf(name: string) {
+    await fireEvent.click(screen.getByRole('button', { name }))
+    const dialog = screen.getByRole('dialog')
+    expect(dialog).toHaveTextContent(
+      /imagen.*texto nativo dejará de ser seleccionable.*OCR.*anotaciones/i
+    )
+    expect(commandCalls('process_pdf_page')).toHaveLength(0)
+    await fireEvent.click(within(dialog).getByRole('button', { name: 'Crear versión' }))
+  }
+
+  function expectPdfUnchanged() {
+    expect(storeRef.current.assets.updatePath).not.toHaveBeenCalled()
+    expect(storeRef.current.annotations.replaceForAssetPage).not.toHaveBeenCalled()
+    expect(commandCalls('asset_history_record')).toHaveLength(0)
+    expect(screen.getByTestId('mock-document-viewer')).toHaveAttribute('data-path', 'docs/acta.pdf')
+  }
+
+  it('cancels before checking models and hides both actions for legacy multipage PDFs', async () => {
+    await renderPdf()
+    await fireEvent.click(preprocessButton())
+    await fireEvent.click(
+      within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancelar' })
+    )
+    expect(commandCalls('doc_orientation_model_status')).toHaveLength(0)
+    expect(commandCalls('process_pdf_page')).toHaveLength(0)
+    expectPdfUnchanged()
+    await fireEvent.click(screen.getByRole('button', { name: 'Go to page 2' }))
+    expect(
+      screen.queryByRole('button', { name: /^(Preprocesar|Aplanar)$/ })
+    ).not.toBeInTheDocument()
   })
+
+  it('keeps the PDF unchanged when straightening without a download finds no correction', async () => {
+    mockCommands({ status: modelMissing, result: { ...unchanged, size: 0 } })
+    await renderPdf()
+    await confirmPdf('Preprocesar')
+    await fireEvent.click(await screen.findByRole('button', { name: 'Solo enderezar' }))
+    expect(await screen.findByText('La imagen ya estaba derecha')).toBeInTheDocument()
+    expect(commandCalls('download_doc_orientation_model')).toHaveLength(0)
+    expect(commandCalls('process_pdf_page')).toHaveLength(1)
+    expectPdfUnchanged()
+  })
+
+  it('does not process a different PDF page after waiting for UVDoc status', async () => {
+    const status = deferred<typeof modelReady>()
+    mockCommands({ status: status.promise })
+    await renderPdf()
+    await confirmPdf('Aplanar')
+    expect(commandCalls('uvdoc_model_status')).toHaveLength(1)
+    await fireEvent.click(screen.getByRole('button', { name: 'Go to page 2' }))
+    status.resolve(modelReady)
+    await waitFor(() =>
+      expect(screen.queryByText('Aplanando la imagen con UVDoc…')).not.toBeInTheDocument()
+    )
+    expect(commandCalls('process_pdf_page')).toHaveLength(0)
+    expectPdfUnchanged()
+  })
+
+  it.each([
+    ['Preprocesar', 'preprocess'],
+    ['Aplanar', 'unwarp'],
+  ])(
+    'versions the PDF viewport with %s and preserves OCR and marks through undo/redo',
+    async (name, operation) => {
+      const path = 'docs/acta_v2.pdf'
+      const crop = { x: 0.25, y: 0, width: 0.5, height: 1 }
+      const erase = { x: 0.25, y: 0.25, width: 0.125, height: 0.125 }
+      const base = { assetId: 'asset-1', page: 1, color: '#fff', createdAt: 1, updatedAt: 1 }
+      mockCommands({
+        result: {
+          ...changed,
+          path,
+          size: 512,
+          rotationDegrees: operation === 'preprocess' ? 90 : 0,
+        },
+      })
+      await renderPdf({
+        annotationsByAsset: {
+          'asset-1': [
+            { ...base, id: 'crop', kind: 'crop', ...crop },
+            { ...base, id: 'erase', kind: 'erase', ...erase },
+            { ...base, id: 'turn', kind: 'rotation', x: 1, y: 0, width: 0, height: 0 },
+            { ...base, id: 'mark', kind: 'rectangle', ...erase },
+          ],
+        },
+      })
+      await waitFor(() =>
+        expect(screen.getByTestId('viewer-annotation-count')).toHaveTextContent('4')
+      )
+      await confirmPdf(name)
+      await screen.findByText(
+        operation === 'preprocess' ? 'Girada 90° y enderezada 1,4°' : 'Página aplanada con UVDoc'
+      )
+      expect(storeRef.current.assets.updatePath).toHaveBeenCalledWith('asset-1', path)
+      expect(invokeMock).toHaveBeenCalledWith('process_pdf_page', {
+        path: 'docs/acta.pdf',
+        page: 1,
+        rotationDegrees: 90,
+        operation,
+        existingCrop: crop,
+        existingErasures: [erase],
+      })
+      expect(storeRef.current.assets.create).not.toHaveBeenCalled()
+      expect(storeRef.current.extractions.deleteByAsset).not.toHaveBeenCalled()
+      expect(storeRef.current.layouts.deleteByAssetId).not.toHaveBeenCalled()
+      expect(invokeMock).toHaveBeenCalledWith('asset_history_record', {
+        report: expect.objectContaining({
+          assetId: 'asset-1',
+          process: `pdf_${operation}`,
+          previousPath: 'docs/acta.pdf',
+        }),
+      })
+      expect(JSON.parse(screen.getByTestId('viewer-annotations').textContent!)).toEqual([
+        expect.objectContaining({ id: 'mark', x: operation === 'preprocess' ? 0.75 : 0.625 }),
+      ])
+      await fireEvent.click(screen.getByRole('button', { name: 'Undo edit' }))
+      await waitFor(() =>
+        expect(screen.getByTestId('viewer-annotation-count')).toHaveTextContent('4')
+      )
+      expect(storeRef.current.assets.updatePath).toHaveBeenLastCalledWith(
+        'asset-1',
+        'docs/acta.pdf'
+      )
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Redo edit' })).toBeEnabled())
+      await fireEvent.click(screen.getByRole('button', { name: 'Redo edit' }))
+      await waitFor(() =>
+        expect(storeRef.current.assets.updatePath).toHaveBeenLastCalledWith('asset-1', path)
+      )
+      expect(screen.getByTestId('viewer-annotation-count')).toHaveTextContent('1')
+    }
+  )
 
   it('says the image was already upright and creates no version or history', async () => {
     mockCommands({ result: unchanged })

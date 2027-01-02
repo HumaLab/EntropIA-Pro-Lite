@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { toolbarOrientation, toggleToolbarOrientation } from '../../lib/viewer-toolbar'
   import { fromAction } from 'svelte/attachments'
   import { tooltip } from '../Tooltip/tooltip'
   import ActionIcon from '../Button/ActionIcon.svelte'
@@ -29,6 +30,7 @@
   }
 
   interface AnnotationToolbarProps {
+    toolbarEl?: HTMLElement
     tool: AnnotationTool
     editTool: EditTool
     color: string
@@ -50,10 +52,10 @@
     canFineRotateRight?: boolean
     onFineRotate?: (deltaDegrees: number) => void
     onFineRotateCommit?: () => void | Promise<void>
-    /** Absent: the action is not offered (a PDF, or a host without preprocessing). */
+    /** Absent: the action is not offered. */
     onPreprocess?: () => void | Promise<void>
     preprocessDisabled?: boolean
-    /** Absent: UVDoc is not offered (a PDF, or a host without image unwarping). */
+    /** Absent: UVDoc is not offered. */
     onUnwarp?: () => void | Promise<void>
     unwarping?: boolean
     onUndo?: () => void
@@ -74,6 +76,8 @@
     expandToolbarTitle: string
     collapseToolbar: string
     collapseToolbarTitle: string
+    toolbarHorizontal: string
+    toolbarVertical: string
     toolbarAriaLabel: string
     undo: string
     undoTitle: string
@@ -103,6 +107,8 @@
     expandToolbarTitle: 'Expand toolbar',
     collapseToolbar: 'Collapse annotation toolbar',
     collapseToolbarTitle: 'Collapse toolbar',
+    toolbarHorizontal: 'Move toolbar to top',
+    toolbarVertical: 'Move toolbar to side',
     toolbarAriaLabel: 'Document editing tools',
     undo: 'Undo last edit',
     undoTitle: 'Undo',
@@ -128,6 +134,7 @@
   }
 
   let {
+    toolbarEl = $bindable(),
     tool,
     editTool,
     color,
@@ -169,7 +176,9 @@
   const labels = $derived({ ...defaultLabels, ...labelsProp })
 
   let collapsed = $state(false)
-  let toolbarEl: HTMLDivElement | undefined = $state()
+  const horizontal = $derived($toolbarOrientation === 'horizontal')
+  const orientationLabel = $derived(horizontal ? labels.toolbarVertical : labels.toolbarHorizontal)
+  let toolbarAvailableWidth = $state(720)
   let toolbarAvailableHeight = $state(720)
   let fineRotationDrag = $state<{
     pointerId: number
@@ -185,14 +194,13 @@
   const TOOLBAR_BASE_PADDING = 6
   const TOOLBAR_BASE_GAP = 4
   const TOOLBAR_SAFE_INSET = 12
-  const TOOLBAR_MIN_SINGLE_COLUMN_SCALE = 0.78
-  const TOOLBAR_MIN_SCALE = 0.64
+  const TOOLBAR_MIN_SCALE = 0.8 // 24px minimum target
   const FINE_ROTATION_DRAG_PX_PER_DEGREE = 12
 
-  function toolbarHeightForRows(rows: number) {
+  function toolbarLength(items: number) {
     return (
-      rows * TOOLBAR_BASE_CONTROL_SIZE +
-      Math.max(0, rows - 1) * TOOLBAR_BASE_GAP +
+      items * TOOLBAR_BASE_CONTROL_SIZE +
+      Math.max(0, items - 1) * TOOLBAR_BASE_GAP +
       TOOLBAR_BASE_PADDING * 2
     )
   }
@@ -228,27 +236,23 @@
           editToolOptions.length +
           3 +
           (fineRotationDegrees !== null ? 2 : 0) +
-          (!readOnly && onUnwarp ? 1 : 0) +
+          (onPreprocess ? 1 : 0) +
+          (onUnwarp ? 1 : 0) +
           colors.length +
           1) +
       (zoomPercent !== null ? 3 : 0) +
       (markup ? markup.tools.length + markup.colors.length + 1 : 0) +
-      1
+      2 // orientation and collapse
   )
-  const singleColumnNaturalHeight = $derived(toolbarHeightForRows(visibleToolbarItemCount))
-  const toolbarColumns = $derived(
-    singleColumnNaturalHeight * TOOLBAR_MIN_SINGLE_COLUMN_SCALE <= toolbarAvailableHeight ? 1 : 2
+  const availableLength = $derived(horizontal ? toolbarAvailableWidth : toolbarAvailableHeight)
+  const lanes = $derived(
+    toolbarLength(visibleToolbarItemCount) * TOOLBAR_MIN_SCALE <= availableLength ? 1 : 2
   )
-  const toolbarRows = $derived(Math.ceil(visibleToolbarItemCount / toolbarColumns))
-  const toolbarNaturalHeight = $derived(toolbarHeightForRows(toolbarRows))
-  const toolbarMinScale = $derived(
-    toolbarColumns === 1 ? TOOLBAR_MIN_SINGLE_COLUMN_SCALE : TOOLBAR_MIN_SCALE
-  )
+  const itemsPerLane = $derived(Math.ceil(visibleToolbarItemCount / lanes))
+  const toolbarColumns = $derived(horizontal ? itemsPerLane : lanes)
+  const toolbarRows = $derived(horizontal ? lanes : itemsPerLane)
   const toolbarScale = $derived(
-    Math.max(
-      toolbarMinScale,
-      Math.min(1, toolbarAvailableHeight / Math.max(toolbarNaturalHeight, 1))
-    )
+    Math.max(TOOLBAR_MIN_SCALE, Math.min(1, availableLength / toolbarLength(itemsPerLane)))
   )
 
   $effect(() => {
@@ -256,19 +260,61 @@
     const container = toolbarEl.closest('.document-viewer--editable') ?? toolbarEl.parentElement
     if (!container) return
 
-    function updateAvailableHeight() {
+    function measure() {
       if (!container) return
-      const nextHeight = container.getBoundingClientRect().height
-      if (nextHeight <= 0) return
-      toolbarAvailableHeight = Math.max(0, nextHeight - TOOLBAR_SAFE_INSET)
+      const rect = container.getBoundingClientRect()
+      const width = container.clientWidth || rect.width
+      const height = container.clientHeight || rect.height
+      if (width > 0) toolbarAvailableWidth = Math.max(0, width - TOOLBAR_SAFE_INSET)
+      if (height > 0) toolbarAvailableHeight = Math.max(0, height - TOOLBAR_SAFE_INSET)
     }
 
-    updateAvailableHeight()
-    const observer = new ResizeObserver(updateAvailableHeight)
+    measure()
+    const observer = new ResizeObserver(measure)
     observer.observe(container)
 
     return () => observer.disconnect()
   })
+
+  function scrollToolbar(node: HTMLElement) {
+    function navigate(event: KeyboardEvent) {
+      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+      const next = horizontal ? 'ArrowRight' : 'ArrowDown'
+      const previous = horizontal ? 'ArrowLeft' : 'ArrowUp'
+      if (![next, previous, 'Home', 'End'].includes(event.key)) return
+      const buttons = Array.from(node.querySelectorAll('button')).filter(
+        (button) => !button.disabled
+      )
+      const index = buttons.indexOf(event.target as HTMLButtonElement)
+      if (index < 0) return
+      event.preventDefault()
+      event.stopPropagation()
+      if (event.key === 'Home') buttons[0]?.focus()
+      else if (event.key === 'End') buttons.at(-1)?.focus()
+      else buttons[index + (event.key === next ? 1 : -1)]?.focus()
+    }
+
+    function wheel(event: WheelEvent) {
+      if (
+        !horizontal ||
+        event.defaultPrevented ||
+        event.deltaX ||
+        event.ctrlKey ||
+        event.shiftKey
+      ) {
+        return
+      }
+      if (node.scrollWidth <= node.clientWidth || node.scrollHeight > node.clientHeight) return
+      event.preventDefault()
+      node.scrollLeft += event.deltaY * (event.deltaMode === 0 ? 1 : TOOLBAR_BASE_CONTROL_SIZE)
+    }
+    node.addEventListener('wheel', wheel, { passive: false })
+    node.addEventListener('keydown', navigate)
+    return () => {
+      node.removeEventListener('wheel', wheel)
+      node.removeEventListener('keydown', navigate)
+    }
+  }
 
   function handleToolClick(option: (typeof toolOptions)[number]) {
     if (tool === option.value) {
@@ -382,6 +428,7 @@
 {#if collapsed}
   <button
     type="button"
+    bind:this={toolbarEl}
     class="annotation-toolbar__fab"
     data-testid="annotation-toolbar-fab"
     aria-label={labels.expandToolbar}
@@ -393,13 +440,24 @@
 {:else}
   <div
     bind:this={toolbarEl}
-    class={['annotation-toolbar', { 'annotation-toolbar--multi-column': toolbarColumns > 1 }]}
+    {@attach scrollToolbar}
+    class="annotation-toolbar"
+    style:max-height={toolbarAvailableHeight + 'px'}
     data-testid="annotation-toolbar"
     role="toolbar"
-    aria-orientation="vertical"
+    aria-orientation={$toolbarOrientation}
     aria-label={labels.toolbarAriaLabel}
     style={`--annotation-toolbar-scale:${toolbarScale};grid-template-rows:repeat(${toolbarRows},max-content);grid-template-columns:repeat(${toolbarColumns},max-content);`}
   >
+    <button
+      type="button"
+      class="annotation-toolbar__button annotation-toolbar__orientation"
+      aria-label={orientationLabel}
+      {@attach fromAction(tooltip, () => orientationLabel)}
+      onclick={toggleToolbarOrientation}
+    >
+      <ActionIcon name="panel-left" size={16} />
+    </button>
     {#if !readOnly}
       <button
         type="button"
@@ -699,8 +757,12 @@
     justify-items: center;
     gap: var(--annotation-toolbar-gap);
     width: max-content;
-    max-width: max-content;
-    overflow: visible;
+    max-width: 100%;
+    min-width: 0;
+    overflow: auto;
+    scrollbar-width: thin;
+    overscroll-behavior: contain;
+    scroll-padding: var(--annotation-toolbar-padding);
     box-sizing: border-box;
     padding: var(--annotation-toolbar-padding);
     border: 1px solid var(--color-border);
@@ -711,47 +773,16 @@
     pointer-events: auto;
   }
 
-  .annotation-toolbar--multi-column {
-    column-gap: calc(var(--annotation-toolbar-gap) * 1.35);
+  .annotation-toolbar[aria-orientation='horizontal'] {
+    grid-auto-flow: row;
   }
 
-  @media (max-height: 760px) {
-    .annotation-toolbar,
-    .annotation-toolbar__fab {
-      --annotation-toolbar-scale: 0.9;
-    }
+  .annotation-toolbar[aria-orientation='vertical'] .annotation-toolbar__orientation :global(svg) {
+    transform: rotate(90deg);
   }
 
-  @media (max-height: 680px) {
-    .annotation-toolbar,
-    .annotation-toolbar__fab {
-      --annotation-toolbar-scale: 0.82;
-    }
-  }
-
-  @media (max-height: 600px), (max-width: 520px) {
-    .annotation-toolbar,
-    .annotation-toolbar__fab {
-      --annotation-toolbar-scale: 0.78;
-    }
-
-    .annotation-toolbar--multi-column {
-      column-gap: calc(var(--annotation-toolbar-gap) * 1.25);
-    }
-  }
-
-  @media (max-height: 480px) {
-    .annotation-toolbar,
-    .annotation-toolbar__fab {
-      --annotation-toolbar-scale: 0.68;
-    }
-  }
-
-  @media (max-height: 420px) {
-    .annotation-toolbar,
-    .annotation-toolbar__fab {
-      --annotation-toolbar-scale: 0.6;
-    }
+  .annotation-toolbar[aria-orientation='horizontal'] .annotation-toolbar__orientation :global(svg) {
+    transform: rotate(180deg);
   }
 
   .annotation-toolbar__fab {

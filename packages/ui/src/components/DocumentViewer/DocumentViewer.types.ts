@@ -97,10 +97,10 @@ export interface DocumentViewerProps {
   onRotateLeft?: () => void
   onRotateRight?: () => void
   onFineRotateCommit?: (degrees: number) => void | Promise<void>
-  /** Image-only action; a PDF never shows it, whatever the host passes. */
+  /** Host-provided preprocessing for an editable image or PDF page. */
   onPreprocess?: () => void | Promise<void>
   preprocessDisabled?: boolean
-  /** Explicit UVDoc unwarping action; a PDF never shows it. */
+  /** Host-provided UVDoc unwarping for an editable image or PDF page. */
   onUnwarp?: () => void | Promise<void>
   unwarping?: boolean
   onUndo?: () => void
