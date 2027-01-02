@@ -135,8 +135,8 @@ importers:
         specifier: ^5.3.1
         version: 5.3.1
       '@fontsource-variable/lora':
-        specifier: ^5.3.1
-        version: 5.3.1
+        specifier: ^6.0.0
+        version: 6.0.0
       '@fontsource-variable/noto-serif':
         specifier: ^5.3.1
         version: 5.3.1
@@ -491,8 +491,8 @@ packages:
   '@fontsource-variable/literata@5.3.1':
     resolution: {integrity: sha512-7RoXGs8zRVm1XR8YIkRrc07hTm+63elDGzMLqBpxI4k99USlITpRBhAYUK7gpl/rNY1ZrMGAdHbi9yg7omPthA==}
 
-  '@fontsource-variable/lora@5.3.1':
-    resolution: {integrity: sha512-kXjw7bJFMe0PThUQpjXZM7L5kX032oawElrlALrzLUSae7nVD3h0UDxDPjJXU/Cq5ZllGt04lrlIuSLdwk+KfQ==}
+  '@fontsource-variable/lora@6.0.0':
+    resolution: {integrity: sha512-I+n24KBp5BMWguNv6BbOi7TFnEvKlZ8ofylPQA2QDyGAFGMOufSYWgIuJVTiXoiuXQlJSkM1/5wF18cBblGwSQ==}
 
   '@fontsource-variable/noto-serif@5.3.1':
     resolution: {integrity: sha512-huxuz7yZHMGGKTV+DYNnjQ5u8cVUXjh69GaIvQJiPUQiCNKnA5KS5wnaYd5UPJDAwf28AgNNWAOqPq8uem5jVg==}
@@ -2666,7 +2666,7 @@ snapshots:
 
   '@fontsource-variable/literata@5.3.1': {}
 
-  '@fontsource-variable/lora@5.3.1': {}
+  '@fontsource-variable/lora@6.0.0': {}
 
   '@fontsource-variable/noto-serif@5.3.1': {}
 
