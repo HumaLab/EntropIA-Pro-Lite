@@ -263,6 +263,13 @@ export const fr: PartialDictionary = {
   'settings.appearanceTab': 'Apparence',
   'settings.backupTab': 'Sauvegardes',
   'settings.maintenanceTab': 'Maintenance',
+  'settings.browser.clear': 'Effacer les données de navigation',
+  'settings.browser.description':
+    'Au prochain démarrage d’EntropIA, seuls les cookies, les données des sites, le cache et les miniatures du Navigateur d’EntropIA seront effacés. Vous serez déconnecté des sites. Vos téléchargements, vos sources enregistrées et vos collections seront conservés.',
+  'settings.browser.confirm': 'Effacer au redémarrage',
+  'settings.browser.pending': 'Effacement prévu au prochain démarrage d’EntropIA.',
+  'settings.browser.loadFailed': 'Impossible de vérifier si un effacement est prévu.',
+  'settings.browser.scheduleFailed': 'Impossible de programmer l’effacement. Réessayez.',
   'settings.appearance.themeLabel': 'Thème',
   'settings.appearance.contrastLabel': 'Contraste',
   'settings.languageTitle': 'Langue de l’interface',

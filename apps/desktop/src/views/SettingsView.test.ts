@@ -399,6 +399,73 @@ describe('SettingsView', () => {
     expect(screen.getByRole('button', { name: 'Tipografía Académica' })).toBeInTheDocument()
   })
 
+  describe('Navegador data in Mantenimiento', () => {
+    const action = { name: 'Borrar datos de navegación' }
+    const confirm = { name: 'Borrar al reiniciar' }
+    const pending = 'Borrado programado para el próximo inicio de EntropIA.'
+
+    it('schedules only after confirmation and reads the pending status on reopening', async () => {
+      await renderLoadedSettingsView()
+      let finish!: () => void
+      const scheduled = new Promise<void>((resolve) => (finish = resolve))
+      invokeMock.mockImplementation(async (command: string) => {
+        if (command === 'navegador_clear_pending') return false
+        if (command === 'navegador_schedule_clear') return scheduled
+      })
+      await openTab('Mantenimiento')
+      const button = screen.getByRole('button', action)
+      await fireEvent.click(button)
+      const dialog = within(screen.getByRole('dialog'))
+      expect(dialog.getByText(/cookies, datos de sitios, caché y miniaturas/)).toHaveTextContent(
+        /Se cerrarán tus sesiones.*Se conservarán tus descargas, fuentes guardadas y colecciones/
+      )
+      await fireEvent.click(dialog.getByRole('button', { name: 'Cancelar' }))
+      expect(screen.queryByRole('dialog')).toBeNull()
+      await fireEvent.click(button)
+      expect(invokeMock).not.toHaveBeenCalledWith('navegador_schedule_clear')
+      const submit = within(screen.getByRole('dialog')).getByRole('button', confirm)
+      await fireEvent.click(submit)
+      expect(submit).toHaveAttribute('aria-busy', 'true')
+      expect(submit).toBeDisabled()
+      expect(invokeMock).toHaveBeenCalledWith('navegador_schedule_clear')
+      finish()
+      expect(await screen.findByText(pending)).toHaveAttribute('role', 'status')
+      expect(button).toBeDisabled()
+      await openTab('Copias')
+      invokeMock.mockImplementation(
+        async (command: string) => command === 'navegador_clear_pending'
+      )
+      await openTab('Mantenimiento')
+      expect(await screen.findByText(pending)).toHaveAttribute('role', 'status')
+      expect(screen.getByRole('button', action)).toBeDisabled()
+    })
+
+    it('keeps the confirmation open on scheduling failure without reporting success', async () => {
+      await renderLoadedSettingsView()
+      await openTab('Mantenimiento')
+      await fireEvent.click(screen.getByRole('button', action))
+      const dialog = within(screen.getByRole('dialog'))
+      invokeMock.mockRejectedValueOnce(new Error('failed'))
+      await fireEvent.click(dialog.getByRole('button', confirm))
+      expect(await dialog.findByRole('alert')).toHaveTextContent('No se pudo programar el borrado')
+      expect(dialog.getByRole('button', confirm)).toBeEnabled()
+      expect(screen.queryByText(pending)).toBeNull()
+    })
+
+    it('reports an unreadable pending status instead of offering another clear', async () => {
+      await renderLoadedSettingsView()
+      invokeMock.mockImplementation(async (command: string) => {
+        if (command === 'navegador_clear_pending') throw new Error('failed')
+      })
+      await openTab('Mantenimiento')
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        'No se pudo comprobar si hay un borrado pendiente'
+      )
+      expect(screen.getByRole('button', action)).toBeDisabled()
+      expect(invokeMock).not.toHaveBeenCalledWith('navegador_schedule_clear')
+    })
+  })
+
   it('opens the Mantenimiento tab, in Pro and in Lite, on the image versions review', async () => {
     render(SettingsView)
 

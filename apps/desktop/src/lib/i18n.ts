@@ -545,6 +545,13 @@ const es = {
   'settings.backup.runNow': 'Hacer una copia ahora',
   'settings.backup.done': 'Copia guardada en',
   'settings.maintenanceTab': 'Mantenimiento',
+  'settings.browser.clear': 'Borrar datos de navegación',
+  'settings.browser.description':
+    'Al reiniciar EntropIA, se borrarán solo las cookies, datos de sitios, caché y miniaturas del Navegador de EntropIA. Se cerrarán tus sesiones en esos sitios. Se conservarán tus descargas, fuentes guardadas y colecciones.',
+  'settings.browser.confirm': 'Borrar al reiniciar',
+  'settings.browser.pending': 'Borrado programado para el próximo inicio de EntropIA.',
+  'settings.browser.loadFailed': 'No se pudo comprobar si hay un borrado pendiente.',
+  'settings.browser.scheduleFailed': 'No se pudo programar el borrado. Volvé a intentarlo.',
   'settings.searchIndex.title': 'Índice de búsqueda',
   'settings.searchIndex.rejoinHyphens.label': 'Unir palabras cortadas con guion al final de línea',
   'settings.searchIndex.rejoinHyphens.description':
@@ -5939,6 +5946,13 @@ const en: Record<keyof typeof es | ExtraI18nKey, string> = {
   'settings.backup.runNow': 'Back up now',
   'settings.backup.done': 'Backup saved in',
   'settings.maintenanceTab': 'Maintenance',
+  'settings.browser.clear': 'Clear browsing data',
+  'settings.browser.description':
+    'The next time you start EntropIA, only the EntropIA Browser’s cookies, site data, cache and thumbnails will be cleared. You’ll be signed out of those sites. Your downloads, saved sources and collections will be kept.',
+  'settings.browser.confirm': 'Clear on restart',
+  'settings.browser.pending': 'Browsing data will be cleared the next time you start EntropIA.',
+  'settings.browser.loadFailed': 'Could not check whether a clear is pending.',
+  'settings.browser.scheduleFailed': 'Could not schedule the deletion. Try again.',
   'settings.searchIndex.title': 'Search index',
   'settings.searchIndex.rejoinHyphens.label': 'Join words cut by a hyphen at a line end',
   'settings.searchIndex.rejoinHyphens.description':
