@@ -23,7 +23,7 @@
   } from '$lib/navegador'
   import { overlayCovers } from '$lib/navegador-overlay'
   import { navegadorStore } from '$lib/navegador-store'
-  import { activeTab, canOpenTab, hostOf } from '$lib/navegador-tabs'
+  import { MAX_TABS, activeTab, canOpenTab, hostOf } from '$lib/navegador-tabs'
   import { webPeek } from '$lib/web-peek'
   import { workspace } from '$lib/workspace'
   import { zoomFactor } from '$lib/zoom'
@@ -40,6 +40,7 @@
   let error = $state<string | null>(null)
   /** The browser tab this window opened; null until it exists. */
   let tab = $state<number | null>(null)
+  let ownedPrivate = $state(false)
   let shown = false
   let lastSent = ''
   /** The Navegador takes the page over: leave its tab open. */
@@ -47,7 +48,12 @@
   let gone = false
 
   const current = $derived(
-    $navegadorStore.browser.tabs.find((entry) => entry.id === $navegadorStore.browser.active)
+    $navegadorStore.browser.tabs.find(
+      (entry) =>
+        entry.id === tab &&
+        entry.id === $navegadorStore.browser.active &&
+        entry.private === ownedPrivate
+    )
   )
   /** Where the page really is, so a sign-in form can be trusted. */
   const host = $derived((tab !== null && hostOf(current?.url)) || hostOf(url) || url)
@@ -73,23 +79,40 @@
     const bounds = measure()
     if (!bounds) return
     try {
-      const wasOpen = navegadorSession.isOpen()
-      // The first time this makes the browser and loads the address in it.
-      await navegadorSession.show(instanceId, address, bounds)
+      const result = await navegadorSession.show(instanceId, address, bounds, {
+        beforeReveal: async () => {
+          const state = await navegadorState()
+          const expectedPrivate = state.private_only === true
+          let target = activeTab(state)
+          // A private-only system still needs a dedicated preview tab.
+          if (
+            target?.private !== expectedPrivate ||
+            ((target.private || target.url) && target.id !== tab)
+          ) {
+            if (!canOpenTab(state.tabs.length))
+              throw new Error(t('navegador.tabs.full', { max: MAX_TABS }))
+            target = activeTab(await navegadorNewTab(expectedPrivate))
+            if (state.tabs.some((entry) => entry.id === target?.id))
+              throw new Error(t('navegador.tabs.new'))
+          }
+          if (!target || target.private !== expectedPrivate)
+            throw new Error(t('navegador.tabs.new'))
+          tab = target.id
+          ownedPrivate = expectedPrivate
+          return {
+            tab: target.id,
+            private: expectedPrivate,
+            state: await navegadorNavigate(target.id, address),
+          }
+        },
+      })
       shown = true
       lastSent = JSON.stringify(bounds)
-      let state = await navegadorState()
-      if (wasOpen) {
-        // Never over a page the person left open in the Navegador.
-        if (tab === null && activeTab(state)?.url && canOpenTab(state.tabs.length)) {
-          state = await navegadorNewTab()
-        }
-        const target = state.tabs.find((entry) => entry.id === tab)?.id ?? state.active
-        if (target === null) return
-        tab = target
-        state = await navegadorNavigate(target, address)
-      } else {
-        tab = state.active
+      const state = result ?? (await navegadorState())
+      const active = activeTab(state)
+      if (active && tab === null && active.private === (state.private_only === true)) {
+        ownedPrivate = active.private
+        tab = active.id
       }
       navegadorStore.applyBrowser(state)
       // Closed while the page was still opening.
@@ -104,7 +127,9 @@
     if (tab === null) return
     const bounds = measure()
     const visible =
+      !error &&
       !minimized &&
+      !!current &&
       bounds !== null &&
       !overlayCovers(document.querySelector('[data-overlay-root]'), page)
     if (!visible) {
@@ -117,7 +142,7 @@
     lastSent = key
     const moved = shown
       ? navegadorSession.setBounds(instanceId, bounds)
-      : navegadorSession.show(instanceId, url, bounds)
+      : navegadorSession.show(instanceId, url, bounds, { tab, private: ownedPrivate })
     shown = true
     void moved.catch(fail)
   }

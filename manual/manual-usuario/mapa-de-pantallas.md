@@ -1608,8 +1608,10 @@
 - «No se pudo aplicar: {error}»
 - «No se pudo cargar el catálogo: {error}»
 - «No se pudo cargar la configuración guardada: {error}»
+- «No se pudo comprobar si hay un borrado pendiente.»
 - «No se pudo guardar: {error}»
 - «No se pudo leer el ajuste: {error}»
+- «No se pudo programar el borrado. Volvé a intentarlo.»
 - «No se pudo revisar: {error}»
 
 ### sync
@@ -2961,11 +2963,14 @@
 
 ### tabs
 
+- «Abrir solapa de incógnito»
 - «Abrir solapa nueva»
 - «Cerrar solapa {title}»
+- «Incógnito»
 - «Nueva solapa»
 - «Solapa nueva: ya hay {max} abiertas»
 - «Solapas del navegador»
+- «Volver al modo normal»
 
 ### zotero (1/2)
 
@@ -3769,12 +3774,16 @@
 - «Activado» `settings.optionEnabled`
 - «Agente» `settings.agentParamsTab`
 - «Ajustá proveedores, credenciales y parámetros de inteligencia artificial para {product}.» `settings.subtitle`
+- «Al reiniciar EntropIA, se borrarán solo las cookies, datos de sitios, caché y miniaturas del Navegador de EntropIA. Se cerrarán tus sesiones en esos sitios. Se conservarán tus descargas, fuentes guardadas y colecciones.» `settings.browser.description`
 - «Alias» `settings.aliasesTab`
 - «Antes de leer, OCRH local y OCRL con PP-OCRv5 Latin buscan en la página las cajas de texto, títulos e imágenes con este umbral, así que encuentran las mismas cajas. PP-DocLayoutV4 no lo usa.» `settings.layoutThreshold.description`
 - «Apariencia» `settings.appearanceTab`
 - «Asistentes» `settings.assistantsTab`
 - «AssemblyAI» `settings.assemblyai.title`
 - «Ayuda» `settings.helpTab`
+- «Borrado programado para el próximo inicio de EntropIA.» `settings.browser.pending`
+- «Borrar al reiniciar» `settings.browser.confirm`
+- «Borrar datos de navegación» `settings.browser.clear`
 - «Cambios sin guardar» `settings.unsavedChanges`
 - «Cargando la configuración…» `settings.loading`
 - «Clave cargada: {key}» `settings.loadedKey`
@@ -3792,6 +3801,9 @@
 - «Dependencias de IA» `settings.dependenciesTab`
 - «Desactivada: EntropIA no envía nada a {service}. La clave queda guardada; marcá la casilla para volver a usarla.» `settings.apiSwitch.offNow`
 - «Desactivada: EntropIA no envía nada a {service}. La clave queda guardada; marcá la casilla y guardá para volver a usarla.» `settings.apiSwitch.off`
+
+### Varios (2/4)
+
 - «Desactivado» `settings.optionDisabled`
 - «Descargable» `settings.badge.downloadable`
 - «Descargar modelos (~1,8 GB)» `settings.paddleVlLocal.download`
@@ -3799,9 +3811,6 @@
 - «Descartar cambios» `settings.discardTitle`
 - «Deshabilitado: nada se envía a {service}. La dirección, la clave y los modelos quedan guardados.» `settings.provider.enabledOff`
 - «Detección de diseño de página» `settings.layoutThreshold.title`
-
-### Varios (2/4)
-
 - «Detectar hablantes» `settings.sttLocalDiarize.label`
 - «Dictado en vivo» `settings.liveDictation`
 - «Dirección de tu servidor (vLLM, Ollama, pasarela propia). Cada tarea manda el modelo que tiene en Model Params, así que ahí van los nombres de modelo de tu servidor, por ejemplo qwen2.5vl:7b en Ollama.» `settings.openaiCompatibleBaseUrl.description`
@@ -3827,6 +3836,9 @@
 - «Ingresá una API key de GLM-OCR antes de probar la conexión.» `settings.enterGlmOcrApiKey`
 - «Ir a Configuración» `settings.modelList.openSettings`
 - «Logs» `settings.logsTab`
+
+### Varios (3/4)
+
 - «Lotes» `settings.batchTab`
 - «Mantenimiento» `settings.maintenanceTab`
 - «Model Params» `settings.modelParamsTab`
@@ -3836,9 +3848,6 @@
 - «Modelos locales» `settings.localModelsTab`
 - «Modelos sugeridos desde OpenRouter» `settings.suggestedModels`
 - «Modo LLM» `settings.llmModeTitle`
-
-### Varios (3/4)
-
 - «Modo OCRH» `settings.ocrhModeTitle`
 - «Modo STT» `settings.sttModeTitle`
 - «Mostrar API key» `settings.showApiKey`
@@ -3869,13 +3878,13 @@
 - «Sin clave guardada» `settings.keyNotConfigured`
 - «Sincronización» `settings.syncTab`
 - «Solo para dictar con el micrófono. No cambia la transcripción de audios importados.» `settings.liveDictationScope`
+
+### Varios (4/4)
+
 - «Sólo aplica a transcripciones STT de audios de colección. El dictado de notas siempre envía speaker_labels=false.» `settings.assemblyAiSpeakerLabelsHint`
 - «Tenés cambios sin guardar en la configuración. ¿Querés descartarlos y salir?» `settings.discardMessage`
 - «Umbral de detección de cajas» `settings.layoutThreshold.label`
 - «Unir palabras cortadas con guion al final de línea» `settings.searchIndex.rejoinHyphens.label`
-
-### Varios (4/4)
-
 - «Usar esta API» `settings.apiSwitch.label`
 - «Usar este proveedor» `settings.provider.enabled`
 - «Ver modelos por tarea» `settings.openaiCompatibleBaseUrl.openModelParams`

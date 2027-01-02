@@ -9,7 +9,8 @@
 
 import { invoke } from '@tauri-apps/api/core'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
-import { parseBrowserState, type BrowserState } from './navegador-tabs'
+import { t } from './i18n'
+import { activeTab, parseBrowserState, type BrowserState } from './navegador-tabs'
 
 export type { BrowserState, BrowserTab } from './navegador-tabs'
 
@@ -38,7 +39,8 @@ export function computeBounds(
 }
 
 export interface ViewerApi {
-  open(url: string, bounds: ViewerBounds): Promise<void>
+  open(url: string, bounds: ViewerBounds, isPrivate?: boolean): Promise<BrowserState | void>
+  state(): Promise<BrowserState>
   setBounds(bounds: ViewerBounds): Promise<void>
   setVisible(visible: boolean): Promise<void>
   close(): Promise<void>
@@ -72,16 +74,43 @@ export function createViewerSession(api: ViewerApi) {
       return opened
     },
 
-    show(id: string, url: string, bounds: ViewerBounds): Promise<void> {
+    show(
+      id: string,
+      url: string,
+      bounds: ViewerBounds,
+      options: {
+        private?: boolean
+        tab?: number
+        beforeReveal?: () => Promise<{ tab: number; private: boolean; state: BrowserState }>
+      } = {}
+    ): Promise<BrowserState | undefined> {
       return enqueue(async () => {
-        owner = id
         if (!opened) {
-          await api.open(url, bounds)
+          owner = id
+          const initial = await api.open(url, bounds, options.private)
           opened = true
-          return
+          return initial ?? undefined
         }
+        // A navigation can finish on a different active tab. On restore the
+        // last event may be stale, so check the native snapshot instead.
+        const result = await options.beforeReveal?.()
+        const active = activeTab(result?.state ?? (await api.state()))
+        const expected = result?.tab ?? options.tab
+        if (
+          !active ||
+          (expected !== undefined && active.id !== expected) ||
+          active.private !== (result?.private ?? options.private ?? false)
+        ) {
+          if (owner === id) {
+            owner = null
+            await api.setVisible(false)
+          }
+          throw new Error(t('navegador.pageArea'))
+        }
+        owner = id
         await api.setBounds(bounds)
         await api.setVisible(true)
+        return result?.state
       })
     },
 
@@ -120,8 +149,12 @@ export function createViewerSession(api: ViewerApi) {
 
 /** The real backend behind the session. */
 export const navegadorApi: ViewerApi = {
-  async open(url, bounds) {
-    await invoke('navegador_open', { url, ...bounds })
+  state: navegadorState,
+  async open(url, bounds, isPrivate) {
+    const state = parseBrowserState(
+      await invoke('navegador_open', { url, ...bounds, ...(isPrivate ? { private: true } : {}) })
+    )
+    if (activeTab(state)) return state
   },
   async setBounds(bounds) {
     await invoke('navegador_set_bounds', { ...bounds })
@@ -156,8 +189,12 @@ export function navegadorReload(tab: number): Promise<void> {
 }
 
 /** A new blank tab in front. The backend refuses it past four tabs. */
-export async function navegadorNewTab(): Promise<BrowserState> {
-  return parseBrowserState(await invoke('navegador_new_tab'))
+export async function navegadorNewTab(isPrivate = false): Promise<BrowserState> {
+  return parseBrowserState(
+    isPrivate
+      ? await invoke('navegador_new_tab', { private: true })
+      : await invoke('navegador_new_tab')
+  )
 }
 
 export async function navegadorActivateTab(tab: number): Promise<BrowserState> {

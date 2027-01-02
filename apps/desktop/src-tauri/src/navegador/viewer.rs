@@ -5,8 +5,8 @@
 //! Isolation, in order of what carries the weight:
 //! - A tab's label (`navegador-web-<n>`, see [`tabs`]) has no capability, so the
 //!   ACL rejects every command and plugin call from it (tests/app_acl.rs).
-//! - Every tab is created incognito: a fresh, non-persistent profile with no
-//!   cookies from anywhere else.
+//! - Normal tabs share only the browser's own profile. Private tabs request
+//!   ephemeral storage. New windows inherit their opener's mode.
 //! - Every navigation, redirect, new window and download passes through
 //!   [`url_policy`] or is refused.
 //! - State reaches the main webview with `emit_to("main", ..)`, never a
@@ -32,8 +32,8 @@
 //!   Sign-In asks for a size) gets a popup instead.
 //! - A popup (`navegador-popup-<n>`, see [`popup`]) is a real, separate window
 //!   whose webview is the one the engine asked for, so `window.opener` and
-//!   `postMessage` back to the page work. It is incognito like the tabs (a
-//!   sign-in made in it is the browser's), has no capability, goes through the
+//!   `postMessage` back to the page work. It shares the opener's profile,
+//!   has no capability, goes through the
 //!   same navigation policy and download logic, can open popups of its own
 //!   within the same limit (3 in all), `window.close()` closes it, and closing
 //!   the browser (or the app) closes every popup. Only when the popup cannot be
@@ -75,9 +75,9 @@ use tauri::{
 use super::bounds::Bounds;
 use super::capture::{self, code, CaptureDraft, CaptureError, CaptureKind};
 use super::download::{self, DownloadDraft};
-use super::popup;
 use super::tabs::{self, BrowserState, Placement, Tab, TabList};
 use super::url_policy::{self, NavigationKind};
+use super::{popup, profile};
 use super::{DOWNLOAD_EVENT, STATE_EVENT};
 
 const MAIN_LABEL: &str = "main";
@@ -472,6 +472,7 @@ fn new_window(
     app: &AppHandle,
     shared: &Arc<Shared>,
     origin: Origin,
+    private: bool,
     target: Url,
     features: NewWindowFeatures,
 ) -> NewWindowResponse<Wry> {
@@ -486,11 +487,11 @@ fn new_window(
     );
     match placement {
         Placement::Tab => {
-            open_page_tab(app, shared, origin.tab(), target);
+            open_page_tab(app, shared, origin.tab(), private, target);
             // A tab is not a window the engine can link to its opener.
             NewWindowResponse::Deny
         }
-        Placement::Popup => open_popup_for(app, shared, origin, target, features),
+        Placement::Popup => open_popup_for(app, shared, origin, private, target, features),
     }
 }
 
@@ -499,11 +500,17 @@ fn new_window(
 /// runs inside the engine's callback. The tab is in the foreground only when
 /// the page that asked is the one on screen: a page in a hidden tab cannot pull
 /// the person away from what they are reading.
-fn open_page_tab(app: &AppHandle, shared: &Arc<Shared>, opener: Option<u32>, target: Url) {
+fn open_page_tab(
+    app: &AppHandle,
+    shared: &Arc<Shared>,
+    opener: Option<u32>,
+    private: bool,
+    target: Url,
+) {
     let added = {
         let mut browser = shared.browser();
         let foreground = opener.is_some() && opener == browser.tabs.active();
-        browser.tabs.add(foreground).ok().map(|id| {
+        browser.tabs.add(foreground, private).ok().map(|id| {
             if let Some(tab) = browser.tabs.get_mut(id) {
                 tab.url = Some(target.to_string());
             }
@@ -540,6 +547,7 @@ fn open_popup_for(
     app: &AppHandle,
     shared: &Arc<Shared>,
     origin: Origin,
+    private: bool,
     target: Url,
     features: NewWindowFeatures,
 ) -> NewWindowResponse<Wry> {
@@ -547,13 +555,14 @@ fn open_popup_for(
         emit_state(app, &shared.block(origin.tab(), popup::TOO_MANY_MESSAGE));
         return NewWindowResponse::Deny;
     }
-    match open_popup(app, shared, features) {
+    match open_popup(app, shared, private, features) {
         Ok(window) => {
             close_when_page_closes(app, &window);
             NewWindowResponse::Create { window }
         }
         Err(_) => {
-            let fallback = origin.tab().or(shared.browser().tabs.active());
+            // Nested popups must never redirect an unrelated active tab.
+            let fallback = origin.tab();
             if let Some(view) = fallback.and_then(|id| app.get_webview(&tabs::label(id))) {
                 let _ = view.navigate(target);
             }
@@ -609,31 +618,46 @@ fn close_when_page_closes(_app: &AppHandle, _window: &WebviewWindow<Wry>) {}
 fn open_popup(
     app: &AppHandle,
     shared: &Arc<Shared>,
+    private: bool,
     features: NewWindowFeatures,
-) -> tauri::Result<WebviewWindow<Wry>> {
+) -> Result<WebviewWindow<Wry>, String> {
     let n = shared.popups_opened.fetch_add(1, Ordering::Relaxed) + 1;
     let label = popup::label(n);
     let blank: Url = "about:blank".parse().expect("a constant address");
-    WebviewWindowBuilder::new(app, &label, WebviewUrl::External(blank))
+    let builder = WebviewWindowBuilder::new(app, &label, WebviewUrl::External(blank))
         // The features (size, position) win when the page gave any; and they
         // carry the opener's environment, which the engine requires to link them.
         .inner_size(900.0, 700.0)
         .window_features(features)
-        // Same profile as the tabs: a private one, shared with its opener.
-        .incognito(true)
+        .incognito(private);
+    #[cfg(any(target_os = "linux", windows))]
+    let builder = match profile::data_directory(app, private)? {
+        Some(dir) => builder.data_directory(dir),
+        None => builder,
+    };
+    #[cfg(target_os = "macos")]
+    let builder = if private {
+        builder
+    } else {
+        builder.profile_identifier(profile::store_identifier())
+    };
+    builder
         .on_navigation({
             let (app, shared) = (app.clone(), shared.clone());
             move |target: &Url| navigation_allowed(&app, &shared, Origin::Popup, target)
         })
         .on_new_window({
             let (app, shared) = (app.clone(), shared.clone());
-            move |target: Url, features| new_window(&app, &shared, Origin::Popup, target, features)
+            move |target: Url, features| {
+                new_window(&app, &shared, Origin::Popup, private, target, features)
+            }
         })
         .on_download(download_handler(app.clone(), shared.clone(), None))
         .on_document_title_changed(|window, title| {
             let _ = window.set_title(&title);
         })
         .build()
+        .map_err(|e| e.to_string())
 }
 
 fn shared(app: &AppHandle) -> Arc<Shared> {
@@ -694,6 +718,7 @@ fn create_tab_webview(
     url: Url,
     bounds: Bounds,
 ) -> Result<(), String> {
+    let private = shared.browser().tabs.get(id).ok_or(NO_SUCH_TAB)?.private;
     let window = app
         .get_window(MAIN_LABEL)
         .ok_or_else(|| "The main window is not available".to_string())?;
@@ -704,7 +729,7 @@ fn create_tab_webview(
     let on_new_window = {
         let (app, shared) = (app.clone(), shared.clone());
         move |target: Url, features: NewWindowFeatures| {
-            new_window(&app, &shared, Origin::Tab(id), target, features)
+            new_window(&app, &shared, Origin::Tab(id), private, target, features)
         }
     };
     let on_download = download_handler(app.clone(), shared.clone(), Some(id));
@@ -728,8 +753,20 @@ fn create_tab_webview(
         }
     };
 
-    let builder = WebviewBuilder::new(tabs::label(id), WebviewUrl::External(url))
-        .incognito(true)
+    let builder =
+        WebviewBuilder::new(tabs::label(id), WebviewUrl::External(url)).incognito(private);
+    #[cfg(any(target_os = "linux", windows))]
+    let builder = match profile::data_directory(app, private)? {
+        Some(dir) => builder.data_directory(dir),
+        None => builder,
+    };
+    #[cfg(target_os = "macos")]
+    let builder = if private {
+        builder
+    } else {
+        builder.profile_identifier(profile::store_identifier())
+    };
+    let builder = builder
         .on_navigation(on_navigation)
         .on_new_window(on_new_window)
         .on_download(on_download)
@@ -746,24 +783,24 @@ fn create_tab_webview(
     Ok(())
 }
 
-/// Show the browser at `bounds` and load `url` in the active tab, making the
-/// first tab when there is none. Reuses the browser when one is already open.
-pub fn open(app: &AppHandle, url: Url, bounds: Bounds) -> Result<BrowserState, String> {
+/// Never navigate an existing webview in a different mode.
+pub fn open(
+    app: &AppHandle,
+    url: Url,
+    bounds: Bounds,
+    private: bool,
+) -> Result<BrowserState, String> {
     let shared = shared(app);
+    let private = profile::effective_private(private);
     let tab = {
         let mut browser = shared.browser();
+        let id = browser
+            .tabs
+            .open(private)
+            .map_err(|_| tabs::LIMIT_MESSAGE.to_string())?;
         browser.bounds = Some(bounds);
         browser.visible = true;
-        if browser.tabs.is_empty() {
-            browser
-                .tabs
-                .add(true)
-                .map_err(|_| tabs::LIMIT_MESSAGE.to_string())?;
-        }
-        browser
-            .tabs
-            .active()
-            .ok_or_else(|| NO_SUCH_TAB.to_string())?
+        id
     };
     navigate_tab(app, &shared, tab, url)
 }
@@ -814,7 +851,7 @@ pub fn navigate(app: &AppHandle, tab: u32, url: Url) -> Result<BrowserState, Str
 }
 
 /// A new blank tab, in the foreground. Refused at the limit.
-pub fn new_tab(app: &AppHandle) -> Result<BrowserState, String> {
+pub fn new_tab(app: &AppHandle, private: bool) -> Result<BrowserState, String> {
     let shared = shared(app);
     {
         let mut browser = shared.browser();
@@ -823,7 +860,7 @@ pub fn new_tab(app: &AppHandle) -> Result<BrowserState, String> {
         }
         browser
             .tabs
-            .add(true)
+            .add(true, profile::effective_private(private))
             .map_err(|_| tabs::LIMIT_MESSAGE.to_string())?;
     }
     sync_views(app, &shared);
@@ -998,7 +1035,11 @@ pub async fn snapshot_active(app: &AppHandle) -> Result<(String, Vec<u8>), Strin
             .tabs
             .active()
             .ok_or_else(|| NO_SUCH_TAB.to_string())?;
-        let url = browser.tabs.get(id).and_then(|tab| tab.url.clone());
+        let url = browser
+            .tabs
+            .get(id)
+            .and_then(Tab::thumbnail_url)
+            .map(str::to_owned);
         (id, url.ok_or_else(|| "The tab has no page".to_string())?)
     };
     let view = tab_webview(app, id)?;
@@ -1167,7 +1208,7 @@ fn moves_login_child_into_browser() {
     let handle = app.handle();
     let login = super::bounds::sanitize(200.0, 120.0, 500.0, 400.0).unwrap();
     let browser = super::bounds::sanitize(20.0, 80.0, 860.0, 600.0).unwrap();
-    let tab = open(handle, blank, login).unwrap().active.unwrap();
+    let tab = open(handle, blank, login, true).unwrap().active.unwrap();
     let child = || {
         main.gtk_window().unwrap().check_resize();
         let (tx, rx) = std::sync::mpsc::channel();
@@ -1193,7 +1234,7 @@ fn moves_login_child_into_browser() {
     assert!(!child().2);
     set_visible(handle, true).unwrap();
     assert_eq!(child(), (id, (20, 80, 860, 600), true));
-    new_tab(handle).unwrap();
+    new_tab(handle, true).unwrap();
     assert!(!child().2);
     activate_tab(handle, tab).unwrap();
     assert_eq!(child(), (id, (20, 80, 860, 600), true));

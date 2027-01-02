@@ -14,8 +14,12 @@ use base64::Engine;
 use image::imageops::FilterType;
 use image::ImageFormat;
 
-/// The folder under the app cache.
-pub const DIR: &str = "navegador-thumbs";
+/// The cache root is shared, but authenticated page previews belong to one edition.
+pub const DIR: &str = if cfg!(feature = "local-ml") {
+    "navegador-thumbs/pro"
+} else {
+    "navegador-thumbs/lite"
+};
 /// The tile's picture: 16:10, small enough to read a dozen at once.
 pub const WIDTH: u32 = 320;
 pub const HEIGHT: u32 = 200;

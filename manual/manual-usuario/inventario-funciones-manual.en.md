@@ -44,7 +44,7 @@ The manual combines real screenshots of EntropIA Lite, details cropped from thos
 
 | Visible feature | Availability / scope | Manual section |
 |---|---|---|
-| **Browser**: browse with up to 4 tabs; **Capture page** or **Capture selection**; save verified PDFs; **Saved sources**; **Copy to collection** or **Copy to Zotero** | Needs the Internet. Web sources do not belong to any collection and copies are independent. It keeps no cookies or sessions between uses of the application. | [Ch. 4](manual-usuario.en.md#navegador) |
+| **Browser**: browse with up to 4 tabs; **Capture page** or **Capture selection**; save verified PDFs; **Saved sources**; **Copy to collection** or **Copy to Zotero** | Needs the Internet. Web sources do not belong to any collection and copies are independent. Normal mode supports persistent cookies. Private mode does not retain sessions. | [Ch. 4](manual-usuario.en.md#navegador) |
 | Create, edit and delete collections | Available; deleting a collection also deletes its associated content. | [Ch. 4](manual-usuario.en.md#capitulo-4-crear-y-organizar-un-corpus) |
 | Filter collections and search documents | Available; there is no option to sort collections by hand. | [Ch. 4](manual-usuario.en.md#capitulo-4-crear-y-organizar-un-corpus) |
 | Import one or more files with the picker or by dragging them | Available for the formats listed in the manual; importing does not recognise text or transcribe audio automatically. | [Ch. 1](manual-usuario.en.md#capitulo-1-inicio-rapido), [ch. 4](manual-usuario.en.md#capitulo-4-crear-y-organizar-un-corpus) |
