@@ -35,11 +35,35 @@ describe('WebPeek', () => {
   })
 
   async function open() {
+    const command = navegadorSession.isOpen() ? 'navegador_state' : 'navegador_open'
     const view = render(WebPeek, { url: URL_ })
-    await waitFor(() => expect(commands()).toContain('navegador_state'))
+    await waitFor(() => expect(commands()).toContain(command))
     await waitFor(() => expect(screen.getByText('hlab.com.ar')).toBeInTheDocument())
     return view
   }
+
+  it.each([false, true])(
+    'tracks its own redirected private-only page (open=%s)',
+    async (opened) => {
+      if (opened)
+        await navegadorSession.show('browser', URL_, { x: 0, y: 0, width: 500, height: 500 })
+      invokeMock.mockClear()
+      invokeMock.mockImplementation(async (command) => {
+        const id = opened && command === 'navegador_state' ? 1 : 7
+        return {
+          private_only: true,
+          tabs: [{ id, private: true, url: 'https://login.example.org/' }],
+          active: id,
+        }
+      })
+      render(WebPeek, { url: URL_ })
+      expect(await screen.findByText('login.example.org')).toBeInTheDocument()
+      if (opened) {
+        expect(invokeMock).toHaveBeenCalledWith('navegador_navigate', { tab: 7, url: URL_ })
+        expect(invokeMock).toHaveBeenCalledWith('navegador_set_visible', { visible: true })
+      }
+    }
+  )
 
   it('selects a normal tab before showing the browser when the private tab is blank', async () => {
     await navegadorSession.show('browser', URL_, { x: 0, y: 0, width: 500, height: 500 })

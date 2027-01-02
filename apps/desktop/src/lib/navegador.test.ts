@@ -288,11 +288,17 @@ describe('the calls that act on a tab', () => {
       revision: 3,
     })
     expect(await navegadorNewTab()).toEqual({
+      private_only: false,
       tabs: [{ id: 1, url: 'https://a.test/', title: 'A', blocked: null, private: false }],
       active: 1,
       revision: 3,
     })
     vi.mocked(invoke).mockResolvedValueOnce('nonsense')
-    expect(await navegadorState()).toEqual({ tabs: [], active: null, revision: 0 })
+    expect(await navegadorState()).toEqual({
+      tabs: [],
+      active: null,
+      revision: 0,
+      private_only: false,
+    })
   })
 })

@@ -39,7 +39,7 @@ export function computeBounds(
 }
 
 export interface ViewerApi {
-  open(url: string, bounds: ViewerBounds, isPrivate?: boolean): Promise<void>
+  open(url: string, bounds: ViewerBounds, isPrivate?: boolean): Promise<BrowserState | void>
   state(): Promise<BrowserState>
   setBounds(bounds: ViewerBounds): Promise<void>
   setVisible(visible: boolean): Promise<void>
@@ -81,15 +81,15 @@ export function createViewerSession(api: ViewerApi) {
       options: {
         private?: boolean
         tab?: number
-        beforeReveal?: () => Promise<{ tab: number; state: BrowserState }>
+        beforeReveal?: () => Promise<{ tab: number; private: boolean; state: BrowserState }>
       } = {}
     ): Promise<BrowserState | undefined> {
       return enqueue(async () => {
         if (!opened) {
           owner = id
-          await api.open(url, bounds, options.private)
+          const initial = await api.open(url, bounds, options.private)
           opened = true
-          return undefined
+          return initial ?? undefined
         }
         // A navigation can finish on a different active tab. On restore the
         // last event may be stale, so check the native snapshot instead.
@@ -99,7 +99,7 @@ export function createViewerSession(api: ViewerApi) {
         if (
           !active ||
           (expected !== undefined && active.id !== expected) ||
-          active.private !== (options.private ?? false)
+          active.private !== (result?.private ?? options.private ?? false)
         ) {
           if (owner === id) {
             owner = null
@@ -151,7 +151,10 @@ export function createViewerSession(api: ViewerApi) {
 export const navegadorApi: ViewerApi = {
   state: navegadorState,
   async open(url, bounds, isPrivate) {
-    await invoke('navegador_open', { url, ...bounds, ...(isPrivate ? { private: true } : {}) })
+    const state = parseBrowserState(
+      await invoke('navegador_open', { url, ...bounds, ...(isPrivate ? { private: true } : {}) })
+    )
+    if (activeTab(state)) return state
   },
   async setBounds(bounds) {
     await invoke('navegador_set_bounds', { ...bounds })

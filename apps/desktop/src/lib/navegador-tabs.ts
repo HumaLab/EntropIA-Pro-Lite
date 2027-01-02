@@ -19,6 +19,8 @@ export type BrowserTab = {
 
 /** Mirrors `BrowserState` in `navegador/tabs.rs`. */
 export type BrowserState = {
+  /** The platform cannot isolate a persistent store. */
+  private_only?: boolean
   tabs: BrowserTab[]
   active: number | null
   /** Grows with every state the backend makes; the higher one is the newer. */
@@ -31,7 +33,12 @@ export const MAX_TABS = 4
 /** Longest tab title shown, in characters. */
 const MAX_TITLE = 60
 
-export const EMPTY_BROWSER: BrowserState = { tabs: [], active: null, revision: 0 }
+export const EMPTY_BROWSER: BrowserState = {
+  private_only: false,
+  tabs: [],
+  active: null,
+  revision: 0,
+}
 
 /** Whether one more tab may open when `count` already exist. */
 export function canOpenTab(count: number): boolean {
@@ -115,7 +122,12 @@ export function parseBrowserState(raw: unknown): BrowserState {
   if (typeof raw !== 'object' || raw === null || !Array.isArray((raw as BrowserState).tabs)) {
     return EMPTY_BROWSER
   }
-  const source = raw as { tabs: unknown[]; active?: unknown; revision?: unknown }
+  const source = raw as {
+    tabs: unknown[]
+    active?: unknown
+    revision?: unknown
+    private_only?: unknown
+  }
   const tabs = source.tabs
     .map(parseTab)
     .filter((tab): tab is BrowserTab => tab !== null)
@@ -123,7 +135,7 @@ export function parseBrowserState(raw: unknown): BrowserState {
   const active = tabs.some((tab) => tab.id === source.active) ? (source.active as number) : null
   const revision =
     typeof source.revision === 'number' && Number.isFinite(source.revision) ? source.revision : 0
-  return { tabs, active, revision }
+  return { tabs, active, revision, private_only: source.private_only === true }
 }
 
 /**

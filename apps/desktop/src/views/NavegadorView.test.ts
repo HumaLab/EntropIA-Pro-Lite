@@ -655,20 +655,35 @@ describe('NavegadorView tabs', () => {
     )
   })
 
-  it('opens assistant requests in a normal tab even when the private tab is blank', async () => {
-    const secret = tab(1, { private: true })
-    await openWith([secret], 1)
-    respond = (command) =>
-      command === 'navegador_new_tab' ? browser([secret, tab(2)], 2) : browser([secret], 1)
-    navegadorRequests.push({ url: 'https://example.org/', newTab: false })
-    await waitFor(() =>
-      expect(invoke).toHaveBeenCalledWith('navegador_navigate', {
-        tab: 2,
-        url: 'https://example.org/',
-      })
-    )
-    expect(invoke).toHaveBeenCalledWith('navegador_new_tab')
-  })
+  it.each([false, true])(
+    'isolates assistant navigation with private_only=%s',
+    async (privateOnly) => {
+      const secret = tab(1, { private: true })
+      await openWith([secret], 1)
+      const url = 'https://example.org/'
+      respond = (command) => {
+        const target = tab(2, {
+          private: privateOnly,
+          url: command === 'navegador_navigate' ? url : null,
+        })
+        const next =
+          command === 'navegador_state' ? browser([secret], 1) : browser([secret, target], 2)
+        return { ...next, private_only: privateOnly }
+      }
+      vi.mocked(invoke).mockClear()
+      navegadorRequests.push({ url, newTab: false })
+      await waitFor(() =>
+        expect(invoke).toHaveBeenCalledWith('navegador_navigate', { tab: 2, url })
+      )
+      await waitFor(() =>
+        expect(invoke).toHaveBeenCalledWith('navegador_set_visible', { visible: true })
+      )
+      await waitFor(() =>
+        expect(screen.getByRole('textbox', { name: 'Dirección' })).toHaveValue(url)
+      )
+      expect(commands().filter((command) => command === 'navegador_new_tab')).toHaveLength(1)
+    }
+  )
 
   it('does not fall back to the private tab when the assistant cannot open another', async () => {
     const full = [1, 2, 3, 4].map((id) => tab(id, { private: true }))

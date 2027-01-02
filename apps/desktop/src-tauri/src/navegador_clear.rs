@@ -150,7 +150,9 @@ pub fn on_start(app: &tauri::AppHandle, exclusive: bool) -> Result<(), String> {
 #[cfg(target_os = "macos")]
 pub async fn on_start(app: &tauri::AppHandle, exclusive: bool) -> Result<(), String> {
     let clear = Clear::for_app(app)?;
-    if clear.ready(exclusive).map_err(|e| e.to_string())? && !profile::effective_private(false) {
+    if clear.ready(exclusive).map_err(|e| e.to_string())?
+        && profile::named_store_support().ok_or("Cannot determine named browser store support")?
+    {
         // Only macOS 14+ has named persistent WKWebsiteDataStores. Never
         // clear the default store, even when the named store is absent.
         let id = profile::store_identifier();

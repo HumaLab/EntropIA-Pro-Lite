@@ -110,6 +110,7 @@ impl Tab {
 /// What the frontend shows: every tab, in order, and which one is on screen.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct BrowserState {
+    pub private_only: bool,
     pub tabs: Vec<Tab>,
     pub active: Option<u32>,
     /// Grows with every snapshot. A command's answer and an event can reach the
@@ -224,6 +225,7 @@ impl TabList {
     pub fn snapshot(&mut self) -> BrowserState {
         self.revision += 1;
         BrowserState {
+            private_only: super::profile::effective_private(false),
             tabs: self.tabs.clone(),
             active: self.active,
             revision: self.revision,
@@ -518,6 +520,10 @@ mod tests {
         assert_eq!(first.len(), 5, "an unexpected field would leak: {first:?}");
         assert_eq!(json["tabs"][1]["blocked"], "nope");
         assert!(json["revision"].as_u64().is_some_and(|n| n > 0));
-        assert_eq!(json.as_object().unwrap().len(), 3);
+        assert_eq!(
+            json["private_only"],
+            crate::navegador::profile::effective_private(false)
+        );
+        assert_eq!(json.as_object().unwrap().len(), 4);
     }
 }

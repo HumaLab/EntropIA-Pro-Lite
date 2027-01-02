@@ -141,6 +141,7 @@ describe('parseBrowserState', () => {
         { id: 5, url: null, title: null, blocked: null, private: false },
       ],
       active: 5,
+      private_only: false,
       revision: 7,
     })
   })
@@ -202,7 +203,7 @@ describe('what the backend enforces', () => {
       return [...body.matchAll(/pub (\w+):/g)].map((match) => match[1]).sort()
     }
     expect(fields('Tab')).toEqual(['blocked', 'id', 'private', 'title', 'url'])
-    expect(fields('BrowserState')).toEqual(['active', 'revision', 'tabs'])
+    expect(fields('BrowserState')).toEqual(['active', 'private_only', 'revision', 'tabs'])
     const parsed = parseBrowserState({ tabs: [{ id: 1 }], active: 1, revision: 1 })
     expect(Object.keys(parsed.tabs[0]!).sort()).toEqual(fields('Tab'))
     expect(Object.keys(parsed).sort()).toEqual(fields('BrowserState'))

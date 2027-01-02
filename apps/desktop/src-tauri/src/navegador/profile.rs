@@ -71,29 +71,34 @@ pub(crate) fn store_identifier() -> [u8; 16] {
 }
 
 #[cfg(any(target_os = "macos", test))]
-fn mac_private(requested: bool, version: Option<&str>) -> bool {
-    requested
-        || version
-            .and_then(|v| v.split('.').next()?.parse::<u32>().ok())
-            .is_none_or(|major| major < 14)
+fn mac_store_support(version: Option<&str>) -> Option<bool> {
+    Some(version?.split('.').next()?.parse::<u32>().ok()? >= 14)
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn named_store_support() -> Option<bool> {
+    static SUPPORT: std::sync::OnceLock<Option<bool>> = std::sync::OnceLock::new();
+    *SUPPORT.get_or_init(|| {
+        let output = std::process::Command::new("/usr/bin/sw_vers")
+            .arg("-productVersion")
+            .output()
+            .ok()?;
+        if !output.status.success() {
+            return None;
+        }
+        mac_store_support(Some(std::str::from_utf8(&output.stdout).ok()?.trim()))
+    })
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn mac_private(requested: bool, support: Option<bool>) -> bool {
+    requested || support != Some(true)
 }
 
 pub(crate) fn effective_private(requested: bool) -> bool {
     #[cfg(target_os = "macos")]
     {
-        // On older systems Wry ignores the identifier and uses the default store.
-        static VERSION: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
-        let version = VERSION.get_or_init(|| {
-            let output = std::process::Command::new("/usr/bin/sw_vers")
-                .arg("-productVersion")
-                .output()
-                .ok()?;
-            output
-                .status
-                .success()
-                .then(|| String::from_utf8_lossy(&output.stdout).trim().to_owned())
-        });
-        mac_private(requested, version.as_deref())
+        mac_private(requested, named_store_support())
     }
     #[cfg(not(target_os = "macos"))]
     {
@@ -119,12 +124,20 @@ mod tests {
     }
 
     #[test]
+    fn cleanup_distinguishes_unsupported_from_unknown_macos() {
+        assert_eq!(mac_store_support(Some("13.6")), Some(false));
+        assert_eq!(mac_store_support(Some("14.1")), Some(true));
+        assert_eq!(mac_store_support(None), None);
+        assert_eq!(mac_store_support(Some("bad")), None);
+    }
+
+    #[test]
     fn unsupported_or_unknown_macos_never_uses_the_default_store() {
         for version in [None, Some("bad"), Some("13.6")] {
-            assert!(mac_private(false, version));
+            assert!(mac_private(false, mac_store_support(version)));
         }
-        assert!(!mac_private(false, Some("14.0")));
-        assert!(mac_private(true, Some("14.0")));
+        assert!(!mac_private(false, mac_store_support(Some("14.0"))));
+        assert!(mac_private(true, mac_store_support(Some("14.0"))));
         assert_ne!(store_id("pro", None), store_id("lite", None));
         assert_ne!(store_id("pro", None), store_id("pro", Some("a")));
     }

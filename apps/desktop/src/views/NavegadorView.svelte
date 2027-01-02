@@ -335,20 +335,33 @@
       const result = await navegadorSession.show(instanceId, text, bounds, {
         private: usePrivate,
         beforeReveal: async () => {
+          let expectedPrivate = usePrivate
           let target = selected
           if (!target || request) {
             const state = await navegadorState()
             target = activeTab(state)
-            if (request?.newTab || target?.private !== usePrivate) {
+            expectedPrivate ||= state.private_only === true
+            if (
+              request?.newTab ||
+              (request && target?.private) ||
+              target?.private !== expectedPrivate
+            ) {
               if (!canOpenTab(state.tabs.length))
                 throw new Error(t('navegador.tabs.full', { max: MAX_TABS }))
-              const created = await navegadorNewTab(usePrivate)
+              const created = await navegadorNewTab(expectedPrivate)
               navegadorStore.applyBrowser(created)
               target = activeTab(created)
+              if (state.tabs.some((entry) => entry.id === target?.id))
+                throw new Error(t('navegador.tabs.new'))
             }
           }
-          if (!target || target.private !== usePrivate) throw new Error(t('navegador.tabs.new'))
-          return { tab: target.id, state: await navegadorNavigate(target.id, text) }
+          if (!target || target.private !== expectedPrivate)
+            throw new Error(t('navegador.tabs.new'))
+          return {
+            tab: target.id,
+            private: expectedPrivate,
+            state: await navegadorNavigate(target.id, text),
+          }
         },
       })
       const next = result ?? (await navegadorState())

@@ -40,6 +40,7 @@
   let error = $state<string | null>(null)
   /** The browser tab this window opened; null until it exists. */
   let tab = $state<number | null>(null)
+  let ownedPrivate = $state(false)
   let shown = false
   let lastSent = ''
   /** The Navegador takes the page over: leave its tab open. */
@@ -48,7 +49,10 @@
 
   const current = $derived(
     $navegadorStore.browser.tabs.find(
-      (entry) => entry.id === tab && entry.id === $navegadorStore.browser.active && !entry.private
+      (entry) =>
+        entry.id === tab &&
+        entry.id === $navegadorStore.browser.active &&
+        entry.private === ownedPrivate
     )
   )
   /** Where the page really is, so a sign-in form can be trusted. */
@@ -77,25 +81,39 @@
     try {
       const result = await navegadorSession.show(instanceId, address, bounds, {
         beforeReveal: async () => {
-          let state = await navegadorState()
+          const state = await navegadorState()
+          const expectedPrivate = state.private_only === true
           let target = activeTab(state)
-          // Never reveal a private page or overwrite another window's page.
-          if (target?.private || (target?.url && target.id !== tab)) {
+          // A private-only system still needs a dedicated preview tab.
+          if (
+            target?.private !== expectedPrivate ||
+            ((target.private || target.url) && target.id !== tab)
+          ) {
             if (!canOpenTab(state.tabs.length))
               throw new Error(t('navegador.tabs.full', { max: MAX_TABS }))
-            state = await navegadorNewTab()
-            target = activeTab(state)
+            target = activeTab(await navegadorNewTab(expectedPrivate))
+            if (state.tabs.some((entry) => entry.id === target?.id))
+              throw new Error(t('navegador.tabs.new'))
           }
-          if (!target || target.private) throw new Error(t('navegador.tabs.new'))
+          if (!target || target.private !== expectedPrivate)
+            throw new Error(t('navegador.tabs.new'))
           tab = target.id
-          return { tab: target.id, state: await navegadorNavigate(target.id, address) }
+          ownedPrivate = expectedPrivate
+          return {
+            tab: target.id,
+            private: expectedPrivate,
+            state: await navegadorNavigate(target.id, address),
+          }
         },
       })
       shown = true
       lastSent = JSON.stringify(bounds)
       const state = result ?? (await navegadorState())
       const active = activeTab(state)
-      if (active && !active.private) tab ??= active.id
+      if (active && tab === null && active.private === (state.private_only === true)) {
+        ownedPrivate = active.private
+        tab = active.id
+      }
       navegadorStore.applyBrowser(state)
       // Closed while the page was still opening.
       if (gone) leave()
@@ -124,7 +142,7 @@
     lastSent = key
     const moved = shown
       ? navegadorSession.setBounds(instanceId, bounds)
-      : navegadorSession.show(instanceId, url, bounds, { tab, private: false })
+      : navegadorSession.show(instanceId, url, bounds, { tab, private: ownedPrivate })
     shown = true
     void moved.catch(fail)
   }
