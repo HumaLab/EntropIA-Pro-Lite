@@ -4,6 +4,7 @@ use crate::db::commands::run_blocking_db_task;
 use crate::db::state::AppDbState;
 use crate::path_utils::normalize_windows_path_string;
 use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
 use tauri::{AppHandle, State};
 
 /// A single rendered PDF page returned by `render_pdf_pages_cmd`.
@@ -36,6 +37,17 @@ pub struct PdfEditRegion {
     pub y: f64,
     pub width: f64,
     pub height: f64,
+}
+
+impl From<PdfEditRegion> for super::pdf::NormalizedPdfRegion {
+    fn from(value: PdfEditRegion) -> Self {
+        Self {
+            x: value.x,
+            y: value.y,
+            width: value.width,
+            height: value.height,
+        }
+    }
 }
 
 fn next_pdf_crop_path(path: &str) -> std::path::PathBuf {
@@ -287,12 +299,7 @@ pub async fn edit_pdf(
 
     let path = crate::path_utils::resolve_asset_path_at_boundary(&path, &app_handle)?;
 
-    let region = region.map(|value| super::pdf::NormalizedPdfRegion {
-        x: value.x,
-        y: value.y,
-        width: value.width,
-        height: value.height,
-    });
+    let region = region.map(Into::into);
     let edit = match operation.as_str() {
         "crop" => super::pdf::PdfPageEdit::Crop(
             region.ok_or_else(|| "PDF crop requires a region".to_string())?,
@@ -305,29 +312,13 @@ pub async fn edit_pdf(
     };
     let erasures = existing_erasures
         .into_iter()
-        .map(|value| super::pdf::NormalizedPdfRegion {
-            x: value.x,
-            y: value.y,
-            width: value.width,
-            height: value.height,
-        })
+        .map(Into::into)
         .collect::<Vec<_>>();
-    let existing_crop = existing_crop.map(|value| super::pdf::NormalizedPdfRegion {
-        x: value.x,
-        y: value.y,
-        width: value.width,
-        height: value.height,
-    });
+    let existing_crop = existing_crop.map(Into::into);
 
     super::pdf::init_pdfium_path(&app_handle);
     let result = tokio::task::spawn_blocking(move || -> Result<PdfCropResult, String> {
-        let source_path = std::path::PathBuf::from(&path);
-        let source_bytes =
-            std::fs::read(&source_path).map_err(|e| format!("Failed to read PDF file: {e}"))?;
-        let page_count = super::pdf::pdf_page_count(&source_bytes)?;
-        if page_count != 1 {
-            return Err("PDF editing requires a single-page asset".to_string());
-        }
+        let source_bytes = read_editable_pdf(&path)?;
 
         let normalized_rotation = rotation_degrees.rem_euclid(360.0);
         let lossless_quarter_turn = matches!(&edit, super::pdf::PdfPageEdit::Rotate)
@@ -350,14 +341,7 @@ pub async fn edit_pdf(
                 edit,
             )?
         };
-        let output_path = next_pdf_crop_path(&path);
-        std::fs::write(&output_path, &edited_bytes)
-            .map_err(|e| format!("Failed to write edited PDF: {e}"))?;
-
-        Ok(PdfCropResult {
-            path: normalize_windows_path_string(&output_path),
-            size: edited_bytes.len() as u64,
-        })
+        write_pdf_version(&path, &edited_bytes)
     })
     .await
     .map_err(|e| format!("PDF edit task panicked: {e}"))??;
@@ -367,6 +351,138 @@ pub async fn edit_pdf(
         path: crate::path_utils::store_asset_path_at_boundary(&result.path, &app_handle),
         ..result
     })
+}
+
+fn read_editable_pdf(path: &str) -> Result<Vec<u8>, String> {
+    let bytes = std::fs::read(path).map_err(|e| format!("Failed to read PDF file: {e}"))?;
+    if super::pdf::pdf_page_count(&bytes)? != 1 {
+        return Err("PDF editing requires a single-page asset".to_string());
+    }
+    Ok(bytes)
+}
+
+fn write_pdf_version(path: &str, bytes: &[u8]) -> Result<PdfCropResult, String> {
+    let output_path = next_pdf_crop_path(path);
+    std::fs::write(&output_path, bytes).map_err(|e| format!("Failed to write edited PDF: {e}"))?;
+    Ok(PdfCropResult {
+        path: normalize_windows_path_string(&output_path),
+        size: bytes.len() as u64,
+    })
+}
+
+#[derive(Debug, Serialize)]
+pub struct PdfProcessingResult {
+    #[serde(flatten)]
+    report: crate::image_edit::PreprocessImageResult,
+    size: u64,
+}
+
+pub(super) enum PdfProcessing {
+    Preprocess(Option<PathBuf>, Option<PathBuf>),
+    Unwarp(Option<PathBuf>),
+}
+
+/// Process the visible viewport of an editable, single-page PDF. Like image
+/// preprocessing, a no-op has no path and must not enter the version history.
+#[allow(clippy::too_many_arguments)]
+#[tauri::command]
+pub async fn process_pdf_page(
+    path: String,
+    page: u32,
+    operation: String,
+    rotation_degrees: f32,
+    existing_crop: Option<PdfEditRegion>,
+    existing_erasures: Vec<PdfEditRegion>,
+    db: State<'_, AppDbState>,
+    app_handle: AppHandle,
+) -> Result<PdfProcessingResult, String> {
+    if page == 0 {
+        return Err("PDF page numbers are 1-based".to_string());
+    }
+    if page != 1 {
+        return Err("PDF editing requires a single-page asset".to_string());
+    }
+    let path = crate::path_utils::resolve_asset_path_at_boundary(&path, &app_handle)?;
+    super::pdf::init_pdfium_path(&app_handle);
+    let worker_handle = app_handle.clone();
+    let db_path = db.db_path.clone();
+    let mut result = tokio::task::spawn_blocking(move || {
+        let models = match operation.as_str() {
+            "preprocess" => PdfProcessing::Preprocess(
+                super::doc_orientation_local::model_path(&worker_handle, &db_path),
+                super::doc_quad_local::model_path(&db_path),
+            ),
+            "unwarp" => PdfProcessing::Unwarp(super::uvdoc_local::model_path(&db_path)),
+            _ => return Err(format!("Unsupported PDF edit operation: {operation}")),
+        };
+        let erasures = existing_erasures
+            .into_iter()
+            .map(Into::into)
+            .collect::<Vec<_>>();
+        process_pdf_file(
+            &path,
+            rotation_degrees,
+            existing_crop.map(Into::into),
+            &erasures,
+            models,
+        )
+    })
+    .await
+    .map_err(|e| format!("PDF edit task panicked: {e}"))??;
+    result.report.path = result
+        .report
+        .path
+        .map(|path| crate::path_utils::store_asset_path_at_boundary(&path, &app_handle));
+    Ok(result)
+}
+
+pub(super) fn process_pdf_file(
+    path: &str,
+    rotation_degrees: f32,
+    crop: Option<super::pdf::NormalizedPdfRegion>,
+    erasures: &[super::pdf::NormalizedPdfRegion],
+    operation: PdfProcessing,
+) -> Result<PdfProcessingResult, String> {
+    let started = std::time::Instant::now();
+    let bytes = read_editable_pdf(path)?;
+    let viewport = || {
+        super::pdf::render_pdf_edit(
+            &bytes,
+            0,
+            rotation_degrees.rem_euclid(360.0),
+            crop,
+            erasures,
+            super::pdf::PdfPageEdit::Rotate,
+        )
+    };
+    let (changed, mut report, scale) = match operation {
+        PdfProcessing::Preprocess(orientation, quad) => {
+            let (page, scale) = viewport()?;
+            let (changed, report) = crate::image_edit::preprocess_pixels(
+                &page,
+                orientation.as_deref(),
+                quad.as_deref(),
+            );
+            (changed, report, scale)
+        }
+        PdfProcessing::Unwarp(model) => {
+            let model = crate::image_edit::require_uvdoc_model(model.as_deref())?;
+            let (page, scale) = viewport()?;
+            (
+                Some(super::uvdoc::unwarp(&page, model)?),
+                Default::default(),
+                scale,
+            )
+        }
+    };
+    let mut size = 0;
+    if let Some(image) = changed {
+        let version = write_pdf_version(path, &super::pdf::export_pdf_edit(&image, scale)?)?;
+        report.path = Some(version.path);
+        size = version.size;
+    }
+    report.elapsed_ms = started.elapsed().as_millis() as u64;
+    Ok(PdfProcessingResult { report, size })
 }
 
 #[tauri::command]
