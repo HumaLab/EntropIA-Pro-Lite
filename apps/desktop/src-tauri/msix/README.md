@@ -26,7 +26,7 @@ the `lite` leg of `.github/workflows/release.yml`. The repack:
 1. Unpacks this base with `makeappx`.
 2. Rewrites the AppxManifest identity to the exact Store values
    (`CONICET.EntropIALite` / `CN=89DF40E5-581A-4120-9A24-F701205485D6` / `HLab`)
-   and stamps the 4-segment Store version (default `1.9.22.0`, i.e. the
+   and stamps the 4-segment Store version (default `1.9.23.0`, i.e. the
    `apps/desktop/package.json` version plus `.0`, passed by the Release workflow).
 3. Regenerates every existing `Assets/*.png` from the canonical
    `apps/desktop/src-tauri/icons/icon.png`, preserving each package asset's
@@ -124,9 +124,11 @@ have no nested virtualization / Hyper-V. Run the capture locally with the
 
 ## EntropIA Pro: generated MSIX (no base)
 
-Pro has no captured base: `scripts/build-pro-store-msix.ps1` (entry point,
-helpers in `scripts/store-msix-pro.ps1`) builds the Pro Store MSIX from scratch,
-locally only — no CI leg builds it and the Release workflow is unchanged.
+The Windows Pro job in `.github/workflows/release.yml` requires exactly one
+`EntropIA Pro_*_x64_en-US.msi` from the Tauri build. It runs
+`scripts/build-pro-store-msix.ps1` to build the unsigned MSIX from that MSI
+without a captured base. Download `EntropIAPro-msix` and `EntropIALite-msix`
+from the workflow run's artifacts, not the GitHub release assets.
 
 The script takes the Pro MSI layout instead of a capture: it runs `msiexec /a`
 (administrative extraction — files only, no custom actions), copies the layout

@@ -206,6 +206,27 @@ jobs:
           prerelease: false
           args: ${{ matrix.build_args }} --config apps/desktop/src-tauri/tauri.connector.pro.conf.json
 
+      - name: Build EntropIA Pro Store MSIX
+        if: matrix.platform == 'windows-latest'
+        shell: pwsh
+        run: |
+          $msi = @(Get-ChildItem -Path 'apps/desktop/src-tauri/target/release/bundle/msi' -Filter 'EntropIA Pro_*_x64_en-US.msi' -File)
+          if ($msi.Count -ne 1) { throw "Expected exactly one Pro x64 en-US MSI, found $($msi.Count)" }
+          ./apps/desktop/src-tauri/scripts/build-pro-store-msix.ps1 `
+            -MsiPath $msi[0].FullName `
+            -IdentityName CONICET.EntropIAPro `
+            -IdentityPublisher 'CN=89DF40E5-581A-4120-9A24-F701205485D6' `
+            -PublisherDisplayName HLab `
+            -OutDir "$env:RUNNER_TEMP/msix-out"
+
+      - name: Upload EntropIA Pro MSIX
+        if: matrix.platform == 'windows-latest'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: EntropIAPro-msix
+          path: ${{ runner.temp }}/msix-out/EntropIAPro-Store-*.msix
+          if-no-files-found: error
+
   # EntropIA-Lite MS-Store MSIX leg. Builds the LEAN app (no local-ml) into an MSI,
   # then repacks the vendored base MSIX (apps/desktop/src-tauri/msix/EntropIALite-base.msix)
   # with the freshly built exe + exact Store identity. Output is an UNSIGNED, Store-ready

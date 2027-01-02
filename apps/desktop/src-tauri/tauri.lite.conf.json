@@ -1,7 +1,7 @@
 {
   "productName": "EntropIA Lite",
   "identifier": "com.entropia.lite",
-  "version": "1.9.22",
+  "version": "1.9.23",
   "app": {
     "security": {
       "assetProtocol": {
