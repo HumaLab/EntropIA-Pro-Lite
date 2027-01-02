@@ -445,7 +445,15 @@ El **Navegador** abre páginas web dentro de EntropIA y guarda lo que encontrás
 
 Las fuentes web no pertenecen a ninguna colección. **Copiar a colección** crea un documento nuevo e independiente, y **Copiar a Zotero** crea el elemento en la biblioteca que elijas; en ambos casos la fuente original no cambia, y borrarla no borra las copias. Si Zotero no está abierto, la copia queda en cola y se envía sola cuando responda. Si la página ya estaba en esa biblioteca, no se duplica: se vincula, y con una [clave de Zotero](#capitulo-16-configuracion-y-herramientas-generales) con permiso de escritura se completan los campos que le faltan, sin pisar ninguno que ya tenga datos.
 
-El Navegador no guarda cookies ni sesiones: un inicio de sesión dura mientras la aplicación está abierta. Algunas direcciones y descargas se bloquean por seguridad; el motivo se muestra debajo de la barra de dirección. El Navegador está disponible en Windows, macOS y Linux; si en tu sistema la página no se muestra, el aviso **No se pudo abrir la página** indica el motivo.
+En **modo normal**, el Navegador usa un perfil propio. Si el sitio ofrece **Recordarme**, sus cookies pueden mantener tu sesión al reiniciar EntropIA. El sitio decide cuándo vence la sesión. Esto no guarda ni autocompleta tu contraseña.
+
+Para navegar sin conservar la sesión, usá **Abrir solapa de incógnito** y cerrá esa solapa al terminar. Cambiar de pestaña no la cierra. Los archivos que descargues y las fuentes que guardes se conservan en ambos modos.
+
+En macOS anterior a 14 solo está disponible el modo incógnito.
+
+Para cerrar las sesiones guardadas, elegí **Configuración → Mantenimiento → Navegador → Borrar datos de navegación** y confirmá. Se aplica al reiniciar EntropIA. Tendrás que volver a iniciar sesión en los sitios. No se eliminan tus colecciones, fuentes guardadas ni descargas.
+
+Algunas direcciones y descargas se bloquean por seguridad; el motivo se muestra debajo de la barra de dirección. El Navegador está disponible en Windows, macOS y Linux; si en tu sistema la página no se muestra, el aviso **No se pudo abrir la página** indica el motivo.
 
 ---
 
