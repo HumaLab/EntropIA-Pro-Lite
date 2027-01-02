@@ -270,7 +270,7 @@ describe('the calls that act on a tab', () => {
       revision: 3,
     })
     expect(await navegadorNewTab()).toEqual({
-      tabs: [{ id: 1, url: 'https://a.test/', title: 'A', blocked: null }],
+      tabs: [{ id: 1, url: 'https://a.test/', title: 'A', blocked: null, private: false }],
       active: 1,
       revision: 3,
     })

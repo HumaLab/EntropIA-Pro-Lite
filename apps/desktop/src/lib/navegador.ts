@@ -38,7 +38,7 @@ export function computeBounds(
 }
 
 export interface ViewerApi {
-  open(url: string, bounds: ViewerBounds): Promise<void>
+  open(url: string, bounds: ViewerBounds, isPrivate?: boolean): Promise<void>
   setBounds(bounds: ViewerBounds): Promise<void>
   setVisible(visible: boolean): Promise<void>
   close(): Promise<void>
@@ -72,16 +72,24 @@ export function createViewerSession(api: ViewerApi) {
       return opened
     },
 
-    show(id: string, url: string, bounds: ViewerBounds): Promise<void> {
+    show(
+      id: string,
+      url: string,
+      bounds: ViewerBounds,
+      options: { private?: boolean; beforeReveal?: () => Promise<BrowserState> } = {}
+    ): Promise<BrowserState | undefined> {
       return enqueue(async () => {
         owner = id
         if (!opened) {
-          await api.open(url, bounds)
+          await api.open(url, bounds, options.private)
           opened = true
-          return
+          return undefined
         }
+        // Select a safe target before moving or exposing an existing native page.
+        const result = await options.beforeReveal?.()
         await api.setBounds(bounds)
         await api.setVisible(true)
+        return result
       })
     },
 
@@ -120,8 +128,8 @@ export function createViewerSession(api: ViewerApi) {
 
 /** The real backend behind the session. */
 export const navegadorApi: ViewerApi = {
-  async open(url, bounds) {
-    await invoke('navegador_open', { url, ...bounds })
+  async open(url, bounds, isPrivate) {
+    await invoke('navegador_open', { url, ...bounds, ...(isPrivate ? { private: true } : {}) })
   },
   async setBounds(bounds) {
     await invoke('navegador_set_bounds', { ...bounds })
@@ -156,8 +164,12 @@ export function navegadorReload(tab: number): Promise<void> {
 }
 
 /** A new blank tab in front. The backend refuses it past four tabs. */
-export async function navegadorNewTab(): Promise<BrowserState> {
-  return parseBrowserState(await invoke('navegador_new_tab'))
+export async function navegadorNewTab(isPrivate = false): Promise<BrowserState> {
+  return parseBrowserState(
+    isPrivate
+      ? await invoke('navegador_new_tab', { private: true })
+      : await invoke('navegador_new_tab')
+  )
 }
 
 export async function navegadorActivateTab(tab: number): Promise<BrowserState> {

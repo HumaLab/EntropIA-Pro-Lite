@@ -41,6 +41,37 @@ describe('WebPeek', () => {
     return view
   }
 
+  it('selects a normal tab before showing the browser when the private tab is blank', async () => {
+    await navegadorSession.show('browser', URL_, { x: 0, y: 0, width: 500, height: 500 })
+    invokeMock.mockClear()
+    invokeMock.mockImplementation(async (command) =>
+      command === 'navegador_state' ? { tabs: [{ id: 1, private: true }], active: 1 } : state
+    )
+    await open()
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith('navegador_navigate', { tab: 7, url: URL_ })
+    )
+    expect(invokeMock).toHaveBeenCalledWith('navegador_new_tab')
+    expect(commands().indexOf('navegador_set_visible')).toBeGreaterThan(
+      commands().indexOf('navegador_new_tab')
+    )
+  })
+
+  it('refuses a full browser without revealing, navigating or closing a private tab', async () => {
+    await navegadorSession.show('browser', URL_, { x: 0, y: 0, width: 500, height: 500 })
+    invokeMock.mockClear()
+    invokeMock.mockResolvedValue({
+      tabs: [1, 2, 3, 4].map((id) => ({ id, private: true })),
+      active: 1,
+    })
+    const view = await open()
+    expect(await screen.findByRole('alert')).toHaveTextContent('ya hay 4 abiertas')
+    view.unmount()
+    expect(commands()).not.toContain('navegador_navigate')
+    expect(commands()).not.toContain('navegador_close_tab')
+    expect(invokeMock).not.toHaveBeenCalledWith('navegador_set_visible', { visible: true })
+  })
+
   it('loads the page in its own box and hides it while minimized', async () => {
     await open()
     expect(invokeMock).toHaveBeenCalledWith('navegador_open', {

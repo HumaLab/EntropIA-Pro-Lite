@@ -14,6 +14,7 @@ export type BrowserTab = {
   title: string | null
   /** Why the last navigation of this tab was refused, until one works. */
   blocked: string | null
+  private: boolean
 }
 
 /** Mirrors `BrowserState` in `navegador/tabs.rs`. */
@@ -68,6 +69,7 @@ export type TabItem = {
   url: string | null
   active: boolean
   hasPage: boolean
+  private: boolean
 }
 
 /** What the strip shows, in order; a tab with no name gets `fallback`. */
@@ -78,6 +80,7 @@ export function describeTabs(state: BrowserState, fallback: string): TabItem[] {
     url: tab.url,
     active: tab.id === state.active,
     hasPage: tab.url !== null,
+    private: tab.private,
   }))
 }
 
@@ -94,7 +97,13 @@ function parseTab(raw: unknown): BrowserTab | null {
   const item = raw as Record<string, unknown>
   const id = item.id
   if (typeof id !== 'number' || !Number.isInteger(id) || id < 0) return null
-  return { id, url: text(item.url), title: text(item.title), blocked: text(item.blocked) }
+  return {
+    id,
+    url: text(item.url),
+    title: text(item.title),
+    blocked: text(item.blocked),
+    private: item.private === true,
+  }
 }
 
 /**

@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/sve
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { locale } from '$lib/i18n'
+import { navegadorRequests } from '$lib/help-navegador'
 import { navegadorSession } from '$lib/navegador'
 import { navegadorStore } from '$lib/navegador-store'
 import type { CaptureDraft, DownloadDraft } from '$lib/navegador-capture'
@@ -54,6 +55,7 @@ const tab = (id: number, patch: Partial<BrowserTab> = {}): BrowserTab => ({
   url: null,
   title: null,
   blocked: null,
+  private: false,
   ...patch,
 })
 
@@ -612,6 +614,71 @@ describe('NavegadorView tabs', () => {
     expect(screen.queryByRole('group', { name: 'Solapas del navegador' })).not.toBeInTheDocument()
   })
 
+  it('keeps incognito selected for the first page', async () => {
+    let state = EMPTY
+    respond = (command) => {
+      if (command === 'navegador_open') state = browser([{ ...articleTab, private: true }], 1)
+      if (command === 'navegador_state') return state
+    }
+    render(NavegadorView)
+    await fireEvent.click(screen.getByLabelText('Abrir solapa de incógnito'))
+    expect(screen.getByRole('status')).toHaveTextContent('Incógnito')
+    const address = screen.getByRole('textbox', { name: 'Dirección' })
+    await fireEvent.input(address, { target: { value: 'example.com' } })
+    await fireEvent.submit(address.closest('form')!)
+    await waitFor(() =>
+      expect(invoke).toHaveBeenCalledWith(
+        'navegador_open',
+        expect.objectContaining({ private: true })
+      )
+    )
+    expect(await screen.findByRole('button', { name: 'Incógnito · An article' })).toHaveAttribute(
+      'aria-current',
+      'true'
+    )
+  })
+
+  it('creates a private tab alongside the normal page and targets it by id', async () => {
+    await openWith([articleTab], 1)
+    const blank = browser([articleTab, tab(2, { private: true })], 2)
+    respond = (command) => (command === 'navegador_new_tab' ? blank : undefined)
+    await fireEvent.click(screen.getByLabelText('Abrir solapa de incógnito'))
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith('navegador_new_tab', { private: true }))
+    const address = screen.getByRole('textbox', { name: 'Dirección' })
+    await fireEvent.input(address, { target: { value: 'https://example.org/' } })
+    await fireEvent.submit(address.closest('form')!)
+    await waitFor(() =>
+      expect(invoke).toHaveBeenCalledWith('navegador_navigate', {
+        tab: 2,
+        url: 'https://example.org/',
+      })
+    )
+  })
+
+  it('opens assistant requests in a normal tab even when the private tab is blank', async () => {
+    const secret = tab(1, { private: true })
+    await openWith([secret], 1)
+    respond = (command) =>
+      command === 'navegador_new_tab' ? browser([secret, tab(2)], 2) : browser([secret], 1)
+    navegadorRequests.push({ url: 'https://example.org/', newTab: false })
+    await waitFor(() =>
+      expect(invoke).toHaveBeenCalledWith('navegador_navigate', {
+        tab: 2,
+        url: 'https://example.org/',
+      })
+    )
+    expect(invoke).toHaveBeenCalledWith('navegador_new_tab')
+  })
+
+  it('does not fall back to the private tab when the assistant cannot open another', async () => {
+    const full = [1, 2, 3, 4].map((id) => tab(id, { private: true }))
+    await openWith(full, 1)
+    navegadorRequests.push({ url: 'https://example.org/', newTab: true })
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('ya hay 4 abiertas'))
+    expect(commands()).not.toContain('navegador_navigate')
+    expect(commands()).not.toContain('navegador_new_tab')
+  })
+
   it('lists the tabs by title, then by host, and a blank one as new', async () => {
     await openWith([articleTab, tab(2, { url: 'https://docs.example.org/x' }), tab(3)], 1)
     const tabs = within(strip())
@@ -1097,6 +1164,18 @@ describe('NavegadorView start page pictures', () => {
     await waitFor(() =>
       expect(invoke).toHaveBeenCalledWith('navegador_thumbnails', { sites: ['archive.org'] })
     )
+  })
+
+  it('never captures thumbnails of private pages', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    respond = (command) =>
+      command === 'navegador_state'
+        ? browser([tab(1, { url: 'https://archive.org/', private: true })], 1)
+        : undefined
+    render(NavegadorView)
+    await waitFor(() => expect(screen.getByLabelText('Capturar página')).toBeEnabled())
+    await vi.advanceTimersByTimeAsync(THUMBNAIL_DELAY_MS + 50)
+    expect(captureCalls()).toHaveLength(0)
   })
 
   it('captures nothing for a page no tile points to', async () => {

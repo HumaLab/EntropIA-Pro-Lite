@@ -188,6 +188,14 @@
   const covered = $derived(overlayOpen || pdf !== null)
   const browser = $derived($navegadorStore.browser)
   const current = $derived(activeTab(browser))
+  // Before the first address there is no native tab to carry this choice.
+  let privateStart = $state(false)
+  const isPrivate = $derived(current?.private ?? privateStart)
+  const privateLabel = $derived($currentLocale && t('navegador.tabs.private'))
+  const choosingPrivate = $derived(privateStart && !current)
+  const privateAction = $derived(
+    $currentLocale && t(choosingPrivate ? 'navegador.tabs.normal' : 'navegador.tabs.addPrivate')
+  )
   /** What the active tab's page says; all empty for a blank tab. */
   const status = $derived({
     url: current?.url ?? null,
@@ -277,6 +285,7 @@
 
   // Every tile's picture, again whenever the tiles change.
   $effect(() => {
+    if (isPrivate) return
     const sites = [
       ...new Set(
         shortcuts.map((shortcut) => tileSite(shortcut.url)).filter((site) => site !== null)
@@ -289,7 +298,7 @@
   // picture (S4). A new address, a cover or a hidden page cancels the wait.
   $effect(() => {
     const site = thumbnailSite(status.url, shortcuts)
-    if (!site || covered) return
+    if (!site || covered || isPrivate) return
     const timer = window.setTimeout(() => {
       void navegadorCaptureThumbnail(site)
         .then((kept) => {
@@ -311,7 +320,7 @@
   }
 
   /** Load `text` in the active tab, opening the browser first when it is not. */
-  async function go(text: string) {
+  async function go(text: string, request?: HelpNavegadorRequest) {
     if (!text) return
     error = null
     const bounds = measure()
@@ -320,18 +329,30 @@
       return
     }
     try {
-      const alreadyOpen = navegadorSession.isOpen()
+      const selected = current
+      const usePrivate = !request && isPrivate
       lastSent = JSON.stringify(bounds)
-      // The first time this makes the first tab and loads the address in it.
-      await navegadorSession.show(instanceId, text, bounds)
-      let next: BrowserState
-      if (alreadyOpen) {
-        const tab = current?.id ?? activeTab(await navegadorState())?.id
-        if (tab === undefined) throw new Error(t('navegador.tabs.new'))
-        next = await navegadorNavigate(tab, text)
-      } else {
-        next = await navegadorState()
-      }
+      const result = await navegadorSession.show(instanceId, text, bounds, {
+        private: usePrivate,
+        beforeReveal: async () => {
+          let target = selected
+          if (!target || request) {
+            const state = await navegadorState()
+            target = activeTab(state)
+            if (request?.newTab || target?.private !== usePrivate) {
+              if (!canOpenTab(state.tabs.length))
+                throw new Error(t('navegador.tabs.full', { max: MAX_TABS }))
+              const created = await navegadorNewTab(usePrivate)
+              navegadorStore.applyBrowser(created)
+              target = activeTab(created)
+            }
+          }
+          if (!target || target.private !== usePrivate) throw new Error(t('navegador.tabs.new'))
+          return navegadorNavigate(target.id, text)
+        },
+      })
+      const next = result ?? (await navegadorState())
+      privateStart = false
       navegadorStore.applyBrowser(next)
       opened = true
       const url = activeTab(next)?.url
@@ -345,11 +366,7 @@
   async function openRequested(request: HelpNavegadorRequest) {
     const text = requestAddress(request, engine)
     if (!text) return
-    if (request.newTab && navegadorSession.isOpen() && canAddTab) {
-      await changeTabs(navegadorNewTab)
-    }
-    address = text
-    await go(text)
+    await go(text, request)
   }
 
   // A help request waits until the view knows the person's search engine.
@@ -408,9 +425,15 @@
     }
   }
 
-  async function openTab() {
+  async function openTab(makePrivate = false) {
     if (!canAddTab) return
-    await changeTabs(navegadorNewTab)
+    if (!tabItems.length && !navegadorSession.isOpen()) {
+      privateStart = makePrivate
+      address = ''
+      error = null
+    } else {
+      await changeTabs(() => navegadorNewTab(makePrivate))
+    }
     // A blank tab is for typing an address into.
     await tick()
     addressInput?.focus()
@@ -466,7 +489,9 @@
       }
       if (visible && bounds) {
         lastSent = JSON.stringify(bounds)
-        void navegadorSession.show(instanceId, address, bounds).catch(failed)
+        void navegadorSession
+          .show(instanceId, address, bounds, { private: isPrivate })
+          .catch(failed)
       } else if (!visible) {
         void navegadorSession.hide(instanceId).catch(failed)
       }
@@ -582,6 +607,7 @@
       aria-label={$currentLocale && t('navegador.tabs.aria')}
     >
       {#each tabItems as item (item.id)}
+        {const label = $derived(item.private ? `${privateLabel} · ${item.label}` : item.label)}
         <div class={['navegador-view__tab', { 'navegador-view__tab--active': item.active }]}>
           <button
             type="button"
@@ -590,13 +616,13 @@
             {@attach fromAction(tooltip, () => item.url ?? item.label)}
             onclick={() => void changeTabs(() => navegadorActivateTab(item.id))}
           >
-            {item.label}
+            {label}
           </button>
           <IconButton
             size="sm"
             variant="ghost"
-            label={$currentLocale && t('navegador.tabs.close', { title: item.label })}
-            title={$currentLocale && t('navegador.tabs.close', { title: item.label })}
+            label={$currentLocale && t('navegador.tabs.close', { title: label })}
+            title={$currentLocale && t('navegador.tabs.close', { title: label })}
             onclick={() => void changeTabs(() => navegadorCloseTab(item.id))}
           >
             <ActionIcon name="close" size={14} />
@@ -619,6 +645,16 @@
   {/if}
 
   <form class="navegador-view__bar" onsubmit={submit}>
+    <IconButton
+      variant="secondary"
+      label={privateAction}
+      title={canAddTab ? privateAction : t('navegador.tabs.full', { max: MAX_TABS })}
+      disabled={!canAddTab}
+      active={choosingPrivate}
+      onclick={() => void openTab(!choosingPrivate)}
+    >
+      <ActionIcon name="eye-off" size={16} />
+    </IconButton>
     <IconButton
       size="md"
       variant="secondary"
@@ -696,6 +732,7 @@
   </form>
 
   <p class="navegador-view__status" role="status" aria-live="polite">
+    {#if isPrivate}<strong>{privateLabel}</strong>{/if}
     {#if error}
       <span class="navegador-view__problem">{error}</span>
     {:else if status.blocked}
@@ -721,7 +758,7 @@
         {#if !hasPage}
           <NavegadorStartPage
             {shortcuts}
-            {thumbnails}
+            thumbnails={isPrivate ? {} : thumbnails}
             {engine}
             onopen={openSource}
             onchange={changeShortcuts}
