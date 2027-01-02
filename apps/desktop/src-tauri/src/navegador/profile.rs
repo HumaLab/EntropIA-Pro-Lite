@@ -44,9 +44,9 @@ pub(super) fn data_directory(
     // Older WebView2 engines silently ignore InPrivate controller options.
     #[cfg(windows)]
     if private
-        && !crate::webview2_check::installed_version()
+        && crate::webview2_check::installed_version()
             .and_then(|v| v.split('.').next()?.parse::<u32>().ok())
-            .is_some_and(|major| major >= 101)
+            .is_none_or(|major| major < 101)
     {
         return Err("Private tabs require WebView2 Runtime 101 or newer".into());
     }
