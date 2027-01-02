@@ -9,7 +9,8 @@
 
 import { invoke } from '@tauri-apps/api/core'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
-import { parseBrowserState, type BrowserState } from './navegador-tabs'
+import { t } from './i18n'
+import { activeTab, parseBrowserState, type BrowserState } from './navegador-tabs'
 
 export type { BrowserState, BrowserTab } from './navegador-tabs'
 
@@ -39,6 +40,7 @@ export function computeBounds(
 
 export interface ViewerApi {
   open(url: string, bounds: ViewerBounds, isPrivate?: boolean): Promise<void>
+  state(): Promise<BrowserState>
   setBounds(bounds: ViewerBounds): Promise<void>
   setVisible(visible: boolean): Promise<void>
   close(): Promise<void>
@@ -76,20 +78,39 @@ export function createViewerSession(api: ViewerApi) {
       id: string,
       url: string,
       bounds: ViewerBounds,
-      options: { private?: boolean; beforeReveal?: () => Promise<BrowserState> } = {}
+      options: {
+        private?: boolean
+        tab?: number
+        beforeReveal?: () => Promise<{ tab: number; state: BrowserState }>
+      } = {}
     ): Promise<BrowserState | undefined> {
       return enqueue(async () => {
-        owner = id
         if (!opened) {
+          owner = id
           await api.open(url, bounds, options.private)
           opened = true
           return undefined
         }
-        // Select a safe target before moving or exposing an existing native page.
+        // A navigation can finish on a different active tab. On restore the
+        // last event may be stale, so check the native snapshot instead.
         const result = await options.beforeReveal?.()
+        const active = activeTab(result?.state ?? (await api.state()))
+        const expected = result?.tab ?? options.tab
+        if (
+          !active ||
+          (expected !== undefined && active.id !== expected) ||
+          active.private !== (options.private ?? false)
+        ) {
+          if (owner === id) {
+            owner = null
+            await api.setVisible(false)
+          }
+          throw new Error(t('navegador.pageArea'))
+        }
+        owner = id
         await api.setBounds(bounds)
         await api.setVisible(true)
-        return result
+        return result?.state
       })
     },
 
@@ -128,6 +149,7 @@ export function createViewerSession(api: ViewerApi) {
 
 /** The real backend behind the session. */
 export const navegadorApi: ViewerApi = {
+  state: navegadorState,
   async open(url, bounds, isPrivate) {
     await invoke('navegador_open', { url, ...bounds, ...(isPrivate ? { private: true } : {}) })
   },

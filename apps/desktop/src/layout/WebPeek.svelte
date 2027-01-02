@@ -48,7 +48,7 @@
 
   const current = $derived(
     $navegadorStore.browser.tabs.find(
-      (entry) => entry.id === $navegadorStore.browser.active && !entry.private
+      (entry) => entry.id === tab && entry.id === $navegadorStore.browser.active && !entry.private
     )
   )
   /** Where the page really is, so a sign-in form can be trusted. */
@@ -88,7 +88,7 @@
           }
           if (!target || target.private) throw new Error(t('navegador.tabs.new'))
           tab = target.id
-          return navegadorNavigate(target.id, address)
+          return { tab: target.id, state: await navegadorNavigate(target.id, address) }
         },
       })
       shown = true
@@ -109,6 +109,7 @@
     if (tab === null) return
     const bounds = measure()
     const visible =
+      !error &&
       !minimized &&
       !!current &&
       bounds !== null &&
@@ -123,7 +124,7 @@
     lastSent = key
     const moved = shown
       ? navegadorSession.setBounds(instanceId, bounds)
-      : navegadorSession.show(instanceId, url, bounds)
+      : navegadorSession.show(instanceId, url, bounds, { tab, private: false })
     shown = true
     void moved.catch(fail)
   }

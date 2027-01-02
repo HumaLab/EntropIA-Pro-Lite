@@ -348,7 +348,7 @@
             }
           }
           if (!target || target.private !== usePrivate) throw new Error(t('navegador.tabs.new'))
-          return navegadorNavigate(target.id, text)
+          return { tab: target.id, state: await navegadorNavigate(target.id, text) }
         },
       })
       const next = result ?? (await navegadorState())
@@ -490,7 +490,7 @@
       if (visible && bounds) {
         lastSent = JSON.stringify(bounds)
         void navegadorSession
-          .show(instanceId, address, bounds, { private: isPrivate })
+          .show(instanceId, address, bounds, { tab: current?.id, private: isPrivate })
           .catch(failed)
       } else if (!visible) {
         void navegadorSession.hide(instanceId).catch(failed)

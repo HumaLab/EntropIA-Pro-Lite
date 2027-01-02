@@ -72,6 +72,39 @@ describe('WebPeek', () => {
     expect(invokeMock).not.toHaveBeenCalledWith('navegador_set_visible', { visible: true })
   })
 
+  it.each([
+    { id: 8, private: false },
+    { id: 7, private: true },
+  ])('does not reveal a changed navigation target %o', async (changed) => {
+    await navegadorSession.show('browser', URL_, { x: 0, y: 0, width: 500, height: 500 })
+    invokeMock.mockClear()
+    invokeMock.mockImplementation(async (command) =>
+      command === 'navegador_navigate'
+        ? { tabs: [changed], active: changed.id }
+        : { tabs: [{ id: 7 }], active: 7 }
+    )
+    await open()
+    await waitFor(() => expect(commands()).toContain('navegador_navigate'))
+    expect(commands()).not.toContain('navegador_set_bounds')
+    expect(invokeMock).not.toHaveBeenCalledWith('navegador_set_visible', { visible: true })
+    expect(screen.getByRole('alert')).toBeInTheDocument()
+  })
+
+  it('checks the native profile before restoring a minimized page with stale local state', async () => {
+    await open()
+    await fireEvent.click(screen.getByRole('button', { name: 'Minimizar' }))
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith('navegador_set_visible', { visible: false })
+    )
+    invokeMock.mockClear()
+    invokeMock.mockResolvedValue({ tabs: [{ id: 7, private: true }], active: 7 })
+    await fireEvent.click(screen.getByRole('button', { name: 'Volver a mostrar' }))
+    expect(await screen.findByRole('alert')).toBeInTheDocument()
+    expect(commands()).toContain('navegador_state')
+    expect(commands()).not.toContain('navegador_set_bounds')
+    expect(invokeMock).not.toHaveBeenCalledWith('navegador_set_visible', { visible: true })
+  })
+
   it('loads the page in its own box and hides it while minimized', async () => {
     await open()
     expect(invokeMock).toHaveBeenCalledWith('navegador_open', {

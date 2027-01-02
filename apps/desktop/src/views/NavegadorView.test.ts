@@ -1065,6 +1065,24 @@ describe('NavegadorView and the overlay root', () => {
     )
   })
 
+  it('does not restore a different active tab after a dialog closes', async () => {
+    await openPageView()
+    const dialog = document.createElement('div')
+    root.appendChild(dialog)
+    await waitFor(() =>
+      expect(invoke).toHaveBeenCalledWith('navegador_set_visible', { visible: false })
+    )
+    vi.mocked(invoke).mockClear()
+    respond = (command) =>
+      command === 'navegador_state' ? browser([articleTab, tab(2)], 2) : undefined
+    dialog.remove()
+    await waitFor(() =>
+      expect(screen.getByRole('status')).toHaveTextContent('No se pudo abrir la página')
+    )
+    expect(invoke).not.toHaveBeenCalledWith('navegador_set_bounds', expect.anything())
+    expect(invoke).not.toHaveBeenCalledWith('navegador_set_visible', { visible: true })
+  })
+
   it('gives the page its whole area: no gutter around the help bubble', async () => {
     addHelpBubble({ left: 372, top: 540 })
     await openPageView()
