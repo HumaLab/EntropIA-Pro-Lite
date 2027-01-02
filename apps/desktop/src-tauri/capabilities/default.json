@@ -347,6 +347,8 @@
     "allow-app-package-import",
     "allow-agent-connector-location",
     "allow-agent-assistant-connect",
+    "allow-navegador-schedule-clear",
+    "allow-navegador-clear-pending",
     "allow-navegador-open",
     "allow-navegador-navigate",
     "allow-navegador-back",

@@ -78,7 +78,7 @@ fn mac_private(requested: bool, version: Option<&str>) -> bool {
             .is_none_or(|major| major < 14)
 }
 
-pub(super) fn effective_private(requested: bool) -> bool {
+pub(crate) fn effective_private(requested: bool) -> bool {
     #[cfg(target_os = "macos")]
     {
         // On older systems Wry ignores the identifier and uses the default store.

@@ -281,6 +281,8 @@ const APP_COMMANDS: &[&str] = &[
     "logs_append",
     "app_close_flushed",
     "open_external_url",
+    "navegador_schedule_clear",
+    "navegador_clear_pending",
     "navegador_open",
     "navegador_navigate",
     "navegador_back",
